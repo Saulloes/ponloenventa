@@ -1,0 +1,48 @@
+{
+  "nota": "Caso ficticio. Foto: 'Wilson tennis rackets Clash 100 and Blade 98' por Jjanhone, CC BY-SA 4.0, Wikimedia Commons.",
+  "seller_text": "Vendo dos raquetas de tenis Wilson, una Clash y una Blade. Están nuevas, todavía traen su etiqueta, nunca les puse cuerdas. Pido 5500 por las dos.",
+  "answers": [
+    {
+      "match": [
+        "entreg",
+        "zona",
+        "envío",
+        "envio"
+      ],
+      "answer": "En Zapopan, por Plaza del Sol. No hago envíos."
+    },
+    {
+      "match": [
+        "separad",
+        "juntas"
+      ],
+      "answer": "Solo las dos juntas."
+    },
+    {
+      "match": [
+        "etiqueta leo",
+        "modelo",
+        "versión",
+        "clash 100",
+        "blade 98"
+      ],
+      "answer": "Sí, son la Clash 100 y la Blade 98."
+    },
+    {
+      "match": [
+        "grip",
+        "mango",
+        "talla"
+      ],
+      "answer": "Las dos son grip 2."
+    },
+    {
+      "match": [
+        "funda",
+        "accesorio",
+        "incluye"
+      ],
+      "answer": "No traen funda."
+    }
+  ]
+}

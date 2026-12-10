@@ -1,0 +1,8 @@
+node_modules
+.next
+*.nosync/
+out/
+.env
+.env.*
+!.env.example
+.DS_Store

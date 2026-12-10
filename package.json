@@ -1,0 +1,20 @@
+{
+  "name": "vitrina",
+  "version": "1.0.0",
+  "description": "Foto + lo que vendes → video listo para Marketplace",
+  "scripts": {
+    "demo": "node --env-file-if-exists=.env scripts/demo.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/archivo": "^5.3.1",
+    "@imgly/background-removal-node": "^1.4.5",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0",
+    "opentype.js": "^2.0.1",
+    "sharp": "^0.35.6"
+  }
+}

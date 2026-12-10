@@ -1,0 +1,41 @@
+// Veo en Vertex: anima un cuadro inicial (imagen → video).
+// El cuadro inicial es nuestra composición con los píxeles reales del artículo;
+// después se verifica si Veo alteró el artículo antes de usar el clip.
+import { readFile, writeFile } from 'node:fs/promises';
+import { vfetch, publisherURL } from './vertex.mjs';
+
+export const VEO_MODELS = {
+  lite: process.env.VEO_LITE || 'veo-3.1-lite-generate-001',
+  fast: process.env.VEO_FAST || 'veo-3.1-fast-generate-001',
+  standard: process.env.VEO_STD || 'veo-3.1-generate-001',
+};
+
+export async function animate({ imagePath, prompt, outPath, tier = 'fast', seconds = 6, negative, loc = 'us-central1' }) {
+  const model = VEO_MODELS[tier] || tier;
+  const t0 = Date.now();
+  const img = await readFile(imagePath);
+  const op = await vfetch(publisherURL(model, 'predictLongRunning', loc), {
+    instances: [{ prompt, image: { bytesBase64Encoded: img.toString('base64'), mimeType: imagePath.endsWith('.png') ? 'image/png' : 'image/jpeg' } }],
+    parameters: {
+      aspectRatio: '9:16',
+      durationSeconds: seconds,
+      sampleCount: 1,
+      generateAudio: false,
+      resolution: '720p',
+      personGeneration: 'dont_allow',
+      ...(negative ? { negativePrompt: negative } : {}),
+    },
+  });
+  let res;
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    res = await vfetch(publisherURL(model, 'fetchPredictOperation', loc), { operationName: op.name });
+    if (res.done) break;
+  }
+  if (!res?.done) throw new Error('Veo: tiempo agotado');
+  if (res.error) throw new Error('Veo: ' + JSON.stringify(res.error));
+  const v = res.response?.videos?.[0];
+  if (!v?.bytesBase64Encoded) throw new Error('Veo sin video: ' + JSON.stringify(res.response || res).slice(0, 600));
+  await writeFile(outPath, Buffer.from(v.bytesBase64Encoded, 'base64'));
+  return { path: outPath, model, seconds, ms: Date.now() - t0, filtered: res.response?.raiMediaFilteredCount || 0 };
+}
