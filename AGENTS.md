@@ -9,7 +9,7 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - El vendedor le EXPLICA un encargo al creador de contenido («vendo esto, cuesta tanto, quiero que el video haga esto»). El agente es el creador, no el comprador.
 - Gancho: no hacemos «el video más bonito» ni solo lo que el cliente pide, sino el que RINDE: plantillas basadas en los anuncios con mejor desempeño real. Lo que el cliente no sabe que quiere, pero necesita.
 - No solo productos físicos: también servicios (abogado, consultoría), donde puede no haber foto de producto.
-- Varios tipos de anuncio (meta: 3 formatos populares con variaciones). UGC con avatar interesa, pero con avatares ya hechos (no generar desde cero: es caro). Sin decidir aún cuáles ni cuándo.
+- Varios tipos de anuncio (meta: 3 formatos populares con variaciones). UGC con avatar (Saúl lo quiere, 10-dic noche): primero se crea la IMAGEN del personaje ficticio con un «molde» fijo (encuadre, luz, pose) y rasgos distintos por cliente, y luego un modelo de video anima esa imagen con el guion. En prueba (`scripts/avatar-flow-test.mjs`); aún no es parte del pipeline.
 - Sonido: sin decidir. Idea: entregar el video y sugerir qué música ponerle en la red social.
 - Para la entrega del Deskathon manda lo que ya funciona de punta a punta; lo demás es ruta.
 

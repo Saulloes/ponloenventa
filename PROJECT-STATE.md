@@ -54,6 +54,18 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - [x] UGC con avatar, primera prueba (20:50, `scripts/avatar-test.mjs`): Veo 3.1 Fast, texto → video con voz, 8 s a 720×1280, 74 s de espera. Personaje ficticio (abogada) dice la frase exacta en español (transcrita de vuelta con Gemini: idéntica). Falta: que Saúl la escuche (acento y labios), costo real en Billing, mantener el MISMO personaje entre videos (imagen de referencia → video) y frases de más de 8 s.
 - Budget: Saúl lo crea en la consola.
 
+## Avatar UGC: personaje primero (10-dic 20:55, `scripts/avatar-flow-test.mjs`)
+- Flujo probado (el que recomendó un conocido de Saúl y confirma `docs/investigacion-anuncios.md` §6): 1) imagen del personaje ficticio con Nano Banana Pro (`gemini-3-pro-image` en Vertex, 15–23 s por imagen); 2) Veo 3.1 Fast anima ESA imagen con voz (8 s, 61 s de espera). La cara, la ropa y el fondo se conservan a simple vista.
+- «Molde» híbrido (idea de Saúl): funciona. Un mismo texto fija encuadre, luz y pose; solo cambia la descripción de la persona y del lugar. Salieron 3 personajes distintos (abogada, contador, estilista) con el mismo estilo. Así cada cliente puede tener su propio personaje sin repetir caras.
+- Detalle: una imagen salió con botones de cámara dibujados encima (hay que prohibir «interfaz de teléfono» en el molde).
+- Falta: que Saúl escuche acento y labios; costo real en Billing; guiones de más de 8 s (unir clips); probar HappyHorse 1.1 (voz nativa, hasta 15 s; requiere cuenta en fal) solo si Veo no convence.
+
+## Integración del artículo real al video (10-dic 21:10, `src/render.mjs`)
+- Saúl: el artículo se ve «mal recortado / pegado»; hay que llevar la foto casera a que se sienta de estudio.
+- [x] Hecho (determinista, sin IA, $0): borde del recorte limpio (sin halo), sombra en el piso con franja de contacto, tinte suave hacia el color del lugar, artículo apoyado en una línea de piso y más chico en la primera escena, y el velo del título ya no empaña el artículo. Fidelidad: Mac +1.5 %, vela −0.6 % (tolerancia ±8 %).
+- [ ] Sigue mal: (1) el ángulo de la foto no coincide con el de la mesa (la Mac tomada de frente/arriba parece «parada»): el director debe ver la foto y pedir un lugar con el mismo ángulo, o usar fondo de estudio sin piso en perspectiva; (2) la base de la vela sale mordida por la máscara (`src/cutout.mjs`); (3) en las escenas de datos el artículo flota sobre un fondo sin piso.
+- [ ] El verificador de fidelidad solo mide proporción: un render de prueba con el artículo rayado pasó con −6.8 %. Hace falta una segunda medida (comparar píxeles del artículo contra el recorte).
+
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
 - **Score del juez: 44/110 (19:06) → 49/110 (20:55).** Subió por agentes con rol, bitácora y verificación numérica. Lo que el juez NO contó y hay que cerrar: el render no usa el lugar que elige el director; Veo solo-fondo es script suelto; no hay caso con audio; `out/` no se versiona (el jurado no ve bitácora ni video: versionar un ejemplo).

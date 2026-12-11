@@ -75,3 +75,30 @@ Tres plantillas, 9:16, 10–15 s, texto que repite lo que dice la voz:
 **Viable en 36 h:** plantillas 1 y 2 sobre el pipeline FFmpeg actual; plantilla 3 con un personaje y una sola API (Hedra o lip-sync en fal); música con licencia; elegir plantilla automáticamente y explicarlo en `decisions`.
 
 **Después:** analizar el dataset de Top Ads (solo investigación); más personajes; medir el rendimiento de nuestros propios videos, único dato válido para vendedores particulares en México.
+
+## 6. Cómo se hace un avatar UGC hoy (flujo imagen → video)
+
+**El modelo «Happy…»** es HappyHorse (Alibaba, grupo Taotian), versiones 1.0 y 1.1: video con audio y lip-sync en una sola pasada ([Hedra](https://www.hedra.com/models/video/alibaba/happy-horse.md), [fal](https://fal.ai/learn/devs/happy-horse-1-1-vs-happy-horse-1-0)). «Prime» puede venir de Wan 3.0 Prime, también de Alibaba ([fal](https://fal.ai/learn/devs/wan-3-vs-wan-2-7)); «Happy One Prime» como nombre: sin fuente.
+
+**Flujo que se repite:** (1) imagen del personaje en Nano Banana Pro, combinando referencias de producto, personaje y fondo; (2) un LLM escribe el prompt con el diálogo; (3) imagen → video con voz nativa (en la plantilla, Veo 3.1, 8 s) ([n8n](https://n8n.io/workflows/12752)). Variante: imagen → video mudo, voz de ElevenLabs y lip-sync aparte ([Contra](https://contra.com/p/AWekmoXQ-how-i-made-ai-hold-real-products-and-sell-them)). Diálogo corto, clips de menos de 15 s y unir tomas ([Civitai](https://civitai.com/articles/27402)). Son guías de creadores y proveedores; comparación independiente de calidad: sin fuente.
+
+| Modelo | Voz nativa en español | Clip | Imagen del personaje | USD/s | API |
+|---|---|---|---|---|---|
+| HappyHorse 1.1 | Sí, según fal; Hedra no lo lista | 3–15 s | Primer cuadro | 0.14 (720p), 0.18 (1080p) | [fal](https://fal.ai/models/alibaba/happy-horse/v1.1/image-to-video/llms.txt), [Alibaba](https://www.alibabacloud.com/help/en/model-studio/happyhorse-1-1-i2v) |
+| Seedance 2.5 | «Más de 10 idiomas»; lista oficial: sin fuente ([BytePlus](https://docs.byteplus.com/docs/en/modelark/seedance-2-5-prompt-guide.md)) | 4–30 s | Hasta 30 imágenes | 0.47 (720p), 1.16 (1080p) | [fal](https://fal.ai/models/bytedance/seedance-2.5/us/reference-to-video/llms.txt), BytePlus |
+| Kling 3.0 Pro | No: chino e inglés; lo demás se traduce a inglés | 3–15 s | Primer cuadro + `elements` | 0.168 con audio | [fal](https://fal.ai/models/fal-ai/kling-video/v3/pro/image-to-video/llms.txt) |
+| Veo 3.1 | Sí (prueba propia) | 8 s | Sí ([n8n](https://n8n.io/workflows/12752)) | ~0.40 estándar, ~0.12 Fast (fuente secundaria: [WaveSpeed](https://wavespeed.ai/blog/cost-and-billing/google-veo-3-pricing/)) | Vertex |
+| Wan 3.0 Prime | Audio sí; español: sin fuente | Sin fuente | Primer cuadro; 10 referencias | 0.14 (720p), 0.28 (1080p) | [fal](https://fal.ai/learn/devs/wan-3-vs-wan-2-7) |
+| OmniHuman 1.5 | No genera voz: foto + audio | Audio < 30 s (1080p) | Sí | 0.16 | [fal](https://fal.ai/models/fal-ai/bytedance/omnihuman/v1.5/llms.txt) |
+| Sora 2 | API apagada el 24-sep-2026 ([OpenAI](https://developers.openai.com/api/docs/models/sora-2)) | — | — | — | — |
+
+**Mismo personaje entre clips:** una sola imagen «maestra» como referencia de todos los clips ([Stork](https://www.stork.ai/blog/ai-now-makes-60-second-ads-on-autopilot.md)). En Seedance: ligar cada imagen a un personaje con nombre en el prompt, pedir explícitamente que no cambie la cara y usar `first_frame` ([BytePlus](https://docs.byteplus.com/docs/en/modelark/seedance-2-5-prompt-guide.md)). En Kling: `elements` con imagen frontal y referencias ([fal](https://fal.ai/models/fal-ai/kling-video/v3/pro/image-to-video/llms.txt)).
+
+**Varios personajes con el mismo molde** (mismo encuadre y pose, rasgos distintos): sin fuente. Hipótesis por probar: editar el mismo cuadro base en Nano Banana Pro cambiando solo los rasgos.
+
+**Riesgos:**
+- TikTok: en anuncios es obligatorio activar el aviso de contenido generado con IA si la imagen, el video o el audio son generados o muy modificados; sin aviso, el anuncio se rechaza o restringe ([TikTok](https://ads.tiktok.com/help/article/about-ad-disclaimers-in-tiktok-ads-manager)).
+- Meta: detecta anuncios hechos con herramientas de terceros y pone «AI info» en «About this ad»; con personas fotorrealistas hechas en sus propias herramientas, la etiqueta va junto a «Sponsored» ([Meta](https://about.fb.com/news/2025/02/gen-ai-transparency-metas-ads-products/)). En contenido orgánico puede exigir etiqueta para video fotorrealista ([Meta](https://www.meta.com/help/artificial-intelligence/1783222608822690/)).
+- Reglas de cada modelo sobre personas generadas: sin fuente; las fichas consultadas no las mencionan.
+
+**Para nosotros:** Veo 3.1 ya funciona y basta para la entrega. Siguiente prueba: HappyHorse 1.1 en fal con la imagen del personaje como primer cuadro (hasta 15 s; 8 s a 720p ≈ 1.12 USD contra ≈ 3.20 USD de Veo estándar, cálculo nuestro). Antes de adoptarlo hay que oír el español de México.

@@ -59,27 +59,150 @@ async function makePlateBackground(plate, out) {
   await sharp(frame).resize(bw, bh, { fit: 'cover' }).blur(28).composite([{ input: veil }]).png().toFile(out);
 }
 
-// Capa del artículo (píxeles originales) + sombra suave, recortada a lo visible.
-async function makeItemLayer({ cutoutPath, cut, itemW, zmax, zmin, focal, cx, cy, dxMax, shadow, out }) {
+const clamp8 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+// Desenfoque de un canal suelto. sharp devuelve 3 canales si no se le pide 'b-w': se exige y se comprueba.
+async function blur1(buf, w, h, sigma) {
+  const o = await sharp(buf, { raw: { width: w, height: h, channels: 1 } }).blur(sigma).toColourspace('b-w').raw().toBuffer();
+  if (o.length !== w * h) throw new Error('blur1: canal inesperado');
+  return o;
+}
+
+// Mínimo separable (erosión) de un canal de 8 bits, radio r.
+function erode(src, w, h, r) {
+  const tmp = Buffer.alloc(w * h), out = Buffer.alloc(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let m = 255;
+    for (let k = Math.max(0, x - r), e = Math.min(w - 1, x + r); k <= e; k++) { const v = src[y * w + k]; if (v < m) m = v; }
+    tmp[y * w + x] = m;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let m = 255;
+    for (let k = Math.max(0, y - r), e = Math.min(h - 1, y + r); k <= e; k++) { const v = tmp[k * w + x]; if (v < m) m = v; }
+    out[y * w + x] = m;
+  }
+  return out;
+}
+
+// «Foto de estudio» sin redibujar nada: limpia el borde del recorte y ajusta niveles de forma global.
+// Todo es determinista (sharp + aritmética); la forma y los píxeles interiores son los de la foto.
+//  1. Borde: erosión ligera del alfa + suavizado, y los píxeles del borde (mezclados con el fondo
+//     original) toman el color del interior inmediato, para que no quede halo.
+//  2. Niveles: quita el velo gris de la foto casera (punto negro) con la misma recta en los 3 canales.
+// Devuelve además dónde apoya el artículo (base), para la sombra y la línea de apoyo.
+async function refineCutout(cutoutPath) {
+  const { data, info } = await sharp(cutoutPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const w = info.width, h = info.height, n = w * h;
+  const a0 = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) a0[i] = data[i * 4 + 3];
+  const r = Math.max(1, Math.round(Math.max(w, h) / 1100));
+  const soft = await blur1(erode(a0, w, h, r), w, h, 0.5 + 0.5 * r);
+  // Interior seguro: opaco y a más de r+1 px del borde. De ahí se extiende el color hacia afuera.
+  const opaque = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) opaque[i] = a0[i] >= 250 ? 255 : 0;
+  const core = erode(opaque, w, h, r + 1);
+  const pre = Buffer.alloc(n * 3);
+  for (let i = 0; i < n; i++) if (core[i]) { pre[i * 3] = data[i * 4]; pre[i * 3 + 1] = data[i * 4 + 1]; pre[i * 3 + 2] = data[i * 4 + 2]; }
+  const sg = 1.2 * (r + 1);
+  const preB = await sharp(pre, { raw: { width: w, height: h, channels: 3 } }).blur(sg).raw().toBuffer();
+  const coreB = await blur1(core, w, h, sg);
+  const out = Buffer.alloc(n * 4);
+  const hist = new Uint32Array(256); let cnt = 0;
+  for (let i = 0; i < n; i++) {
+    const al = Math.min(a0[i], soft[i]);
+    let R = data[i * 4], G = data[i * 4 + 1], B = data[i * 4 + 2];
+    if (al && !core[i] && coreB[i] > 12) { const k = 255 / coreB[i]; R = clamp8(preB[i * 3] * k); G = clamp8(preB[i * 3 + 1] * k); B = clamp8(preB[i * 3 + 2] * k); }
+    out[i * 4] = R; out[i * 4 + 1] = G; out[i * 4 + 2] = B; out[i * 4 + 3] = al;
+    if (al > 200) { hist[Math.round(0.299 * R + 0.587 * G + 0.114 * B)]++; cnt++; }
+  }
+  // Niveles suaves: punto negro al 60 % (máx. 18 niveles) y blanco con ganancia máx. 1.05. No cambia el tono.
+  const pct = (q) => { let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= cnt * q) return v; } return 255; };
+  const lo = Math.min(18, 0.6 * pct(0.005)), hi = pct(0.995);
+  const gain = Math.min(1.05, Math.max(1, (hi + 0.5 * (250 - hi)) / Math.max(1, hi - lo)));
+  for (let i = 0; i < n * 4; i++) if ((i & 3) !== 3) out[i] = clamp8(Math.round((out[i] - lo) * gain));
+  // Base de apoyo: la franja inferior del artículo (dónde toca el piso).
+  let yb = h - 1;
+  const rowCount = (y) => { let c = 0; for (let x = 0; x < w; x++) if (out[(y * w + x) * 4 + 3] > 128) c++; return c; };
+  while (yb > 0 && rowCount(yb) < Math.max(3, w * 0.02)) yb--;
+  let x0 = w, x1 = 0, X0 = w, X1 = 0;
+  for (let y = 0; y <= yb; y++) for (let x = 0; x < w; x++) if (out[(y * w + x) * 4 + 3] > 128) {
+    if (x < X0) X0 = x; if (x > X1) X1 = x;
+    if (y >= yb - h * 0.05) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  }
+  const buf = await sharp(out, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 2 }).toBuffer();
+  return { buf, base: { y: (yb + 1) / h, x0: x0 / w, x1: (x1 + 1) / w, X0: X0 / w, X1: (X1 + 1) / w }, levels: { black: +lo.toFixed(1), gain: +gain.toFixed(3) } };
+}
+
+// Luz del fondo detrás del artículo: color local (muy desenfocado) al tamaño del artículo + su promedio.
+async function ambient(bgImage, rect, w, h) {
+  const base = sharp(bgImage).resize(1180, 2098, { fit: 'cover' }).extract({ left: 50, top: 89, width: W, height: H });
+  const l = Math.max(0, Math.min(W - 8, Math.round(rect.x))), t = Math.max(0, Math.min(H - 8, Math.round(rect.y)));
+  const rw = Math.max(8, Math.min(W - l, Math.round(rect.w))), rh = Math.max(8, Math.min(H - t, Math.round(rect.h)));
+  const small = await sharp(await base.png().toBuffer()).extract({ left: l, top: t, width: rw, height: rh }).removeAlpha().resize(64, 64, { fit: 'fill' }).blur(3).toBuffer();
+  const map = await sharp(small).resize(w, h, { fit: 'fill', kernel: 'cubic' }).raw().toBuffer();
+  if (map.length !== w * h * 3) throw new Error('ambient: canales inesperados');
+  const { channels } = await sharp(small).stats();
+  return { map, mean: channels.slice(0, 3).map((c) => c.mean) };
+}
+
+// Capa del artículo (píxeles de la foto) + sombra en el piso, recortada a lo visible.
+// Armoniza con el fondo de forma global y suave (tinte hacia la luz del lugar, sin cambiar el tono
+// reconocible) y añade un «light wrap» fino: el borde toma un poco de la luz que tiene detrás.
+async function makeItemLayer({ item0, base, cut, itemW, zmax, zmin, focal, cx, cy, dxMax, shadow, bgImage, out }) {
   const wmax = Math.round(itemW * zmax);
   const hmax = Math.round(wmax * cut.h / cut.w);
-  const m = Math.round(wmax * 0.08);
-  const item = await sharp(cutoutPath).resize(wmax, hmax, { fit: 'fill' }).png().toBuffer();
-  const LW = wmax + 2 * m, LH = hmax + 2 * m;
-  // Sombra: alfa del artículo, desenfocada, sobre lienzo negro transparente.
-  const a1 = await sharp(item).extractChannel(3).toColourspace('b-w').raw().toBuffer();
-  const canvas = Buffer.alloc(LW * LH);
-  for (let y = 0; y < hmax; y++) a1.copy(canvas, (y + m) * LW + m, y * wmax, (y + 1) * wmax);
-  const alpha = await sharp(canvas, { raw: { width: LW, height: LH, channels: 1 } }).blur(Math.max(4, wmax * 0.016)).linear(shadow, 0).toColourspace('b-w').raw().toBuffer();
-  if (alpha.length !== LW * LH) throw new Error('sombra: canal inesperado');
-  const shadowImg = await sharp({ create: { width: LW, height: LH, channels: 3, background: '#000000' } })
-    .joinChannel(alpha, { raw: { width: LW, height: LH, channels: 1 } }).png().toBuffer();
+  const m = Math.round(wmax * 0.08), mb = Math.round(wmax * 0.16);
+  const LW = wmax + 2 * m, LH = hmax + m + mb;
+  const px = await sharp(item0).resize(wmax, hmax, { fit: 'fill' }).raw().toBuffer();
+  if (px.length !== wmax * hmax * 4) throw new Error('artículo: canales inesperados');
+  const n = wmax * hmax;
+  const amb = await ambient(bgImage, { x: cx - focal.x * itemW, y: cy - focal.y * itemW * cut.h / cut.w, w: itemW, h: itemW * cut.h / cut.w }, wmax, hmax);
+  // Tinte global: 12 % hacia la temperatura del fondo, conservando la luminancia.
+  const L = 0.299 * amb.mean[0] + 0.587 * amb.mean[1] + 0.114 * amb.mean[2] || 1;
+  const K = 0.12, tint = amb.mean.map((c) => 1 + K * (c / L - 1));
+  const tl = 0.299 * tint[0] + 0.587 * tint[1] + 0.114 * tint[2];
+  const a1 = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) a1[i] = px[i * 4 + 3];
+  // Light wrap: peso alto solo pegado al borde (alfa desenfocado bajo) y cae hacia adentro.
+  const edge = await blur1(a1, wmax, hmax, Math.max(1.5, wmax * 0.004));
+  for (let i = 0; i < n; i++) {
+    if (!a1[i]) continue;
+    const wr = 0.16 * Math.min(1, Math.max(0, (200 - edge[i]) / 80));
+    for (let c = 0; c < 3; c++) {
+      const v = px[i * 4 + c] * tint[c] / tl;
+      px[i * 4 + c] = clamp8(Math.round(v + (amb.map[i * 3 + c] - v) * wr));
+    }
+  }
+  const item = await sharp(px, { raw: { width: wmax, height: hmax, channels: 4 } }).png({ compressionLevel: 2 }).toBuffer();
+
+  // Sombra en el PISO (no una copia del artículo): 1) penumbra, elipse aplastada bajo la base;
+  // 2) contacto, la franja inferior del artículo apenas desplazada y poco desenfocada: lo más oscuro donde toca.
+  const by = m + base.y * hmax, bx0 = m + base.x0 * wmax, bx1 = m + base.x1 * wmax;
+  const full0 = m + base.X0 * wmax, full1 = m + base.X1 * wmax;
+  const bcx = (bx0 + bx1) / 2, halfBase = (bx1 - bx0) / 2, halfFull = (full1 - full0) / 2;
+  const rx = (0.55 * halfBase + 0.45 * halfFull) * 1.12, ry = Math.max(wmax * 0.04, rx * 0.16);
+  const sc = amb.mean.map((c) => Math.round(c * 0.12)); // sombra del color del lugar, no negro puro
+  const fill = `rgb(${sc.join(',')})`;
+  const pen = `<svg xmlns="http://www.w3.org/2000/svg" width="${LW}" height="${LH}"><defs>
+    <radialGradient id="p"><stop offset="0" stop-color="${fill}" stop-opacity="${Math.min(0.9, shadow * 1.1).toFixed(3)}"/><stop offset="0.6" stop-color="${fill}" stop-opacity="${(shadow * 0.7).toFixed(3)}"/><stop offset="1" stop-color="${fill}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="q"><stop offset="0" stop-color="${fill}" stop-opacity="${Math.min(0.9, shadow * 1.25).toFixed(3)}"/><stop offset="0.7" stop-color="${fill}" stop-opacity="${Math.min(0.9, shadow * 0.9).toFixed(3)}"/><stop offset="1" stop-color="${fill}" stop-opacity="0"/></radialGradient></defs>
+    <ellipse cx="${bcx.toFixed(1)}" cy="${(by + ry * 0.2).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="url(#p)"/>
+    <ellipse cx="${bcx.toFixed(1)}" cy="${(by - wmax * 0.004).toFixed(1)}" rx="${(halfBase * 1.03).toFixed(1)}" ry="${(wmax * 0.014).toFixed(1)}" fill="url(#q)"/></svg>`;
+  const band = Buffer.alloc(LW * LH), yTop = Math.floor((base.y - 0.07) * hmax), off = Math.round(wmax * 0.006);
+  for (let y = Math.max(0, yTop); y < hmax; y++) {
+    const k = Math.min(1, (y - yTop) / (0.04 * hmax)) * Math.min(0.9, shadow * 1.3);
+    const row = (y + m + off) * LW + m;
+    for (let x = 0; x < wmax; x++) band[row + x] = a1[y * wmax + x] * k;
+  }
+  const bandA = await blur1(band, LW, LH, Math.max(1.5, wmax * 0.005));
+  const contact = await sharp({ create: { width: LW, height: LH, channels: 3, background: { r: sc[0], g: sc[1], b: sc[2] } } })
+    .joinChannel(bandA, { raw: { width: LW, height: LH, channels: 1 } }).png({ compressionLevel: 2 }).toBuffer();
   let fx = m + focal.x * wmax, fy = m + focal.y * hmax;
   const sMin = zmin / zmax, pad = 60 + dxMax;
   let left = Math.max(0, Math.floor(fx - (cx + pad) / sMin)), right = Math.min(LW, Math.ceil(fx + (W - cx + pad) / sMin));
   let top = Math.max(0, Math.floor(fy - (cy + pad) / sMin)), bottom = Math.min(LH, Math.ceil(fy + (H - cy + pad) / sMin));
   const full = await sharp({ create: { width: LW, height: LH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: shadowImg, left: 0, top: Math.round(wmax * 0.018) }, { input: item, left: m, top: m }]).png().toBuffer();
+    .composite([{ input: Buffer.from(pen), left: 0, top: 0 }, { input: contact, left: 0, top: 0 }, { input: item, left: m, top: m }]).png().toBuffer();
   await sharp(full).extract({ left, top, width: right - left, height: bottom - top }).png({ compressionLevel: 2 }).toFile(out);
   return { lw: right - left, lh: bottom - top, fx: fx - left, fy: fy - top };
 }
@@ -155,7 +278,10 @@ function geometry(scene, ctx) {
   const fitW = (maxW, maxH) => Math.min(maxW, maxH / aspect);
   if (scene.type === 'facts') return { itemW: fitW(800, 640), focal: { x: 0.5, y: 0.5 }, cx: W / 2, cy: 560 };
   if (scene.type === 'cta') return { itemW: fitW(860, 700), focal: { x: 0.5, y: 0.5 }, cx: W / 2, cy: 640 };
-  return { itemW: fitW(960, 820), focal: { x: 0.5, y: 0.5 }, cx: W / 2, cy: 990 };
+  // Hero: el artículo se apoya en una línea de piso (no flota al centro) y el acercamiento crece desde la base.
+  // Tamaño contenido para que no invada el título ni se vea gigante sobre la mesa del lugar.
+  const b = ctx.base;
+  return { itemW: fitW(840, 690), focal: { x: (b.x0 + b.x1) / 2, y: b.y }, cx: W / 2, cy: 1385 };
 }
 
 async function renderScene(scene, i, ctx, dur) {
@@ -164,10 +290,15 @@ async function renderScene(scene, i, ctx, dur) {
   const mo = MOTION[scene.motion] || MOTION.still;
   const [z0, z1] = mo.z, zmax = Math.max(z0, z1), zmin = Math.min(z0, z1);
   const layerPath = path.join(dir, `s${i}_item.png`);
-  const lay = await makeItemLayer({ cutoutPath: ctx.cutoutPath, cut: ctx.cut, itemW: g.itemW, zmax, zmin, focal: g.focal, cx: g.cx, cy: g.cy, dxMax: Math.abs(mo.dx[0]), shadow: ctx.plate && scene.type === 'hero' ? 0.62 : st.shadow, out: layerPath });
+  const live = !!ctx.plate && scene.type === 'hero'; // el lugar generado se ve nítido y en movimiento en la primera escena
+  const lay = await makeItemLayer({ item0: ctx.item0, base: ctx.base, cut: ctx.cut, itemW: g.itemW, zmax, zmin, focal: g.focal, cx: g.cx, cy: g.cy, dxMax: Math.abs(mo.dx[0]), shadow: live ? 0.6 : st.shadow, bgImage: live ? ctx.plateFrame : ctx.bgPath, out: layerPath });
   const texts = textLayers(scene, plan, st);
-  // Sobre el lugar generado, un velo claro arriba para que el título se lea.
-  if (ctx.plate && scene.type === 'hero') texts.unshift(`<defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8ef" stop-opacity="0.94"/><stop offset="0.78" stop-color="#fff8ef" stop-opacity="0.9"/><stop offset="1" stop-color="#fff8ef" stop-opacity="0"/></linearGradient></defs><rect x="0" y="0" width="${W}" height="700" fill="url(#v)"/>`);
+  // Sobre el lugar generado, un velo claro arriba para que el título se lea. Va DETRÁS del artículo: no lo empaña.
+  let veilPath;
+  if (live) {
+    veilPath = path.join(dir, `s${i}_velo.png`);
+    await sharp(Buffer.from(svgWrap(`<defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8ef" stop-opacity="0.94"/><stop offset="0.78" stop-color="#fff8ef" stop-opacity="0.9"/><stop offset="1" stop-color="#fff8ef" stop-opacity="0"/></linearGradient></defs><rect x="0" y="0" width="${W}" height="700" fill="url(#v)"/>`))).png({ compressionLevel: 2 }).toFile(veilPath);
+  }
   const textPaths = [];
   for (let k = 0; k < texts.length; k++) {
     const p = path.join(dir, `s${i}_t${k}.png`);
@@ -179,9 +310,8 @@ async function renderScene(scene, i, ctx, dur) {
   const S = `((${z0}+(${z1 - z0})*${P})/${zmax})`;
   const DX = `(${mo.dx[0]}+(${mo.dx[1] - mo.dx[0]})*${P})`;
   const still = (n) => `[${n}:v]loop=loop=-1:size=1:start=0,setpts=N/(${FPS}*TB),format=rgba`;
-  const live = ctx.plate && scene.type === 'hero'; // el lugar generado se ve nítido y en movimiento en la primera escena
   const bgChain = live
-    ? `[0:v]fps=${FPS},scale=1180:2098:force_original_aspect_ratio=increase,crop=1180:2098,crop=${W}:${H}:x=50:y=89,format=yuv420p[bg];`
+    ? `[0:v]fps=${FPS},scale=1180:2098:force_original_aspect_ratio=increase,crop=1180:2098,crop=${W}:${H}:x=50:y=89[bg0];${still(textPaths.length + 2)}[velo];[bg0][velo]overlay=0:0,format=yuv420p[bg];`
     : `${still(0)},crop=${W}:${H}:x='50+${i % 2 ? -1 : 1}*30*${P}':y='89+20*${P}',format=yuv420p[bg];`;
   let fg = bgChain +
     `${still(1)},scale=w='2*trunc(${lay.lw}*${S}/2)':h='2*trunc(${lay.lh}*${S}/2)':eval=frame:flags=bicubic[it];` +
@@ -192,7 +322,7 @@ async function renderScene(scene, i, ctx, dur) {
   });
   fg += `[v${textPaths.length}]format=yuv420p[out]`;
   const out = path.join(dir, `s${i}.mp4`);
-  await run([...(live ? ['-stream_loop', '-1', '-i', ctx.plate] : ['-i', ctx.bgPath]), '-i', layerPath, ...textPaths.flatMap((p) => ['-i', p]), '-filter_complex', fg, '-map', '[out]', '-t', D, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', out]);
+  await run([...(live ? ['-stream_loop', '-1', '-i', ctx.plate] : ['-i', ctx.bgPath]), '-i', layerPath, ...textPaths.flatMap((p) => ['-i', p]), ...(live ? ['-i', veilPath] : []), '-filter_complex', fg, '-map', '[out]', '-t', D, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', out]);
   return out;
 }
 
@@ -204,7 +334,8 @@ export async function render({ plan, analysis, cutoutInfo, workDir, outPath, pla
   if (plate) await makePlateBackground(plate, bgPath); // mismo ambiente, suave, para las escenas con texto
   else await makeBackground(plan.background_style in STYLES ? plan.background_style : 'warm_studio', plan.accent_color, bgPath);
   const meta = await sharp(cutoutInfo.path).metadata();
-  const ctx = { dir: workDir, plan, st, bgPath, plate, cutoutPath: cutoutInfo.path, cut: cutoutInfo.bbox, src: cutoutInfo.source, nativeW: meta.width, regions: analysis.detail_regions };
+  const refined = await refineCutout(cutoutInfo.path); // borde limpio + niveles; mismos píxeles de la foto
+  const ctx = { dir: workDir, plan, st, bgPath, plate, plateFrame: bgPath.replace(/\.png$/, '_plate.jpg'), item0: refined.buf, base: refined.base, cutoutPath: cutoutInfo.path, cut: cutoutInfo.bbox, src: cutoutInfo.source, nativeW: meta.width, regions: analysis.detail_regions };
   const scenes = plan.scenes;
   const durs = scenes.map((s, i) => s.duration + (i < scenes.length - 1 ? XF : 0));
   const files = await Promise.all(scenes.map((s, i) => renderScene(s, i, ctx, durs[i])));
