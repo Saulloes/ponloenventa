@@ -6,7 +6,7 @@ Para quien quiere vender algo que ya tiene en casa (unas raquetas, una bici, una
 en Facebook Marketplace o WhatsApp y no sabe de diseño, edición ni prompts.
 
 ## Los agentes y cómo se pasan el trabajo
-**Pruébalo desde el celular:** https://web-production-20793921.up.railway.app (despliegue de prueba; el video tarda de 3 a 5 minutos).
+**Pruébalo desde el celular:** https://www.ponloenventa.com (pide un código de acceso, que va en la entrega del Deskathon; el video tarda de 3 a 5 minutos).
 
 No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo.
 Cada uno deja una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.

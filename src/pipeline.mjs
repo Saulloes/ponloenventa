@@ -123,7 +123,7 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
     'Regla: ningún número sale si el vendedor no lo dijo.', { ok: problems.length === 0 });
   if (banned.length) nota(state, 'hechos', `El vendedor dio dos precios; se publica el primero y el otro (${banned.join(', ')}) no aparece en ningún lado.`, 'Regla del producto: con dos precios se publica el primero; no se adivina ni se promedia.', { ok: !problems.some((x) => banned.includes(x.number.replace(/[.,]$/, '').replace(/,/g, ''))) });
 
-  // Afirmaciones de estado o calidad («sin desgaste», «impecable»): solo si el vendedor lo dijo. Un reintento del director con la
+  // Afirmaciones de estado o calidad («sin desgaste», «impecable») y compromisos («hago envíos»): solo si el vendedor lo dijo. Un reintento del director con la
   // lista; si insiste, las frases se quitan sin modelo; si alguna no se pudo quitar, el video no se entrega.
   const claims = { ok: true, checked: false, unsupported: [], removed: [], left: [] };
   if (process.env.PEV_CLAIMS !== 'off') {
@@ -141,8 +141,8 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
       let uns = await review('verificador de afirmaciones');
       claims.checked = true; claims.first = uns;
       if (uns.length && !planOverride) {
-        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo o especificación): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
-        const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo o especificaciones: ${lista(uns)})`] });
+        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo, especificación, envíos o entrega): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
+        const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo, especificaciones, envíos, entrega, pago o garantía: ${lista(uns)})`] });
         state.trace.push({ ...p2.meta, label: 'director (corrección de afirmaciones)', cost_usd: llmCost(p2.meta) });
         const numbers2 = checkFacts(p2.data, facts, { banned, sellerText: state.sellerText });
         if (numbers2.length <= problems.length) { p = p2; problems = numbers2; uns = await review('verificador de afirmaciones (2.º intento)'); } // si el nuevo plan trae cifras inventadas, se conserva el anterior y se limpian sus frases
@@ -154,7 +154,7 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
       }
       for (const u of checkUnstated(p.data, vetados)) if (!claims.left.includes(u.phrase)) claims.left.push(u.phrase); // no debería quedar ninguno: si queda, no se entrega
       claims.unsupported = uns; claims.ok = claims.left.length === 0;
-      nota(state, 'hechos', !claims.first.length ? 'Ningún rótulo ni la publicación afirma un estado, una calidad, una marca, un modelo o una especificación que el vendedor no haya dicho.'
+      nota(state, 'hechos', !claims.first.length ? 'Ningún rótulo ni la publicación afirma un estado, una calidad, una marca, un modelo, una especificación ni un compromiso (envíos, entrega, pago) que el vendedor no haya dicho.'
         : !uns.length ? `Después de 1 corrección del director, ya no queda ninguna afirmación ni dato sin respaldo (antes: ${lista(claims.first)}).`
         : claims.ok ? `El director insistió; quité yo mismo las frases sin respaldo: ${claims.removed.map((x) => `«${x}»`).join(', ')}.`
         : `No pude quitar estas afirmaciones sin respaldo: ${claims.left.map((x) => `«${x}»`).join(', ')}. El video no se entrega así.`,

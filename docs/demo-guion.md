@@ -71,7 +71,7 @@ Antes de usar los clips de `out/vela-3/veo/`, verlos: los números de PROJECT-ST
 
 ## Qué NO decir (no existe o no está probado)
 
-- Enlace público: existe desde el 11-dic (`https://web-production-20793921.up.railway.app`), con una prueba real de punta a punta (~5 min). Es un despliegue de prueba con tope diario; confirmar que sigue arriba antes de grabar.
+- Enlace público: existe desde el 11-dic (`https://www.ponloenventa.com`, con código de acceso), con una prueba real de punta a punta (~5 min). Es un despliegue de prueba con tope diario; confirmar que sigue arriba antes de grabar.
 - Instalable como app en el teléfono: hay `manifest` y `sw.js`, sin probar. No decirlo.
 - Música o voz en el video entregado: no hay; es una sugerencia al vendedor.
 - Servicios sin foto y presentador con avatar: en pausa.

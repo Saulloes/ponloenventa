@@ -36,6 +36,8 @@ Marketplace/WhatsApp, más el texto de la publicación.
   variable de entorno (`VERTEX_API_KEY`); `op` es solo para desarrollo local.
 - Datos: el video y la publicación usan solo hechos confirmados por el vendedor.
   `checkFacts` rechaza cualquier cifra que no esté en los hechos.
+  Lo mismo para compromisos (envíos, entrega, zona, formas de pago, garantía, «acepto ofertas»): solo se publican si el vendedor los dijo
+  con sus palabras. Que quiera el anuncio para Facebook o WhatsApp no implica que haga envíos (falla vista por Saúl el 11-dic).
 - El vendedor aporta hechos; el agente toma las decisiones creativas y las explica (`decisions`).
 - Cero preguntas (decisión de Saúl, 10-dic): el agente trabaja con la foto y lo dicho; al final el vendedor solo aprueba
   («Sí, me gusta» / «Cambiar algo»). Lo que falta no se inventa: se omite y se sugiere como mejora (`tips`, sin estadísticas inventadas).
