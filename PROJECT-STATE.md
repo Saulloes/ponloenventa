@@ -66,6 +66,16 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - [ ] Sigue mal: (1) el ángulo de la foto no coincide con el de la mesa (la Mac tomada de frente/arriba parece «parada»): el director debe ver la foto y pedir un lugar con el mismo ángulo, o usar fondo de estudio sin piso en perspectiva; (2) la base de la vela sale mordida por la máscara (`src/cutout.mjs`); (3) en las escenas de datos el artículo flota sobre un fondo sin piso.
 - [ ] El verificador de fidelidad solo mide proporción: un render de prueba con el artículo rayado pasó con −6.8 %. Hace falta una segunda medida (comparar píxeles del artículo contra el recorte).
 
+## Experimento «imagen de estudio primero» (10-dic 21:25, `scripts/estudio-test.mjs`)
+Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto como el avatar (imagen primero, luego video). Esto contradice la regla de fidelidad actual (ningún modelo redibuja el artículo), así que se probó como experimento y se revisó contra la foto original.
+- Nano Banana Pro con la foto como referencia → foto de estudio (15–23 s): la vela sale prácticamente idéntica a simple vista (forma, calabazas, hojas, marca del vaso) y ya no hay recorte. La Mac también se reconoce igual, con el ángulo algo más cenital.
+- Veo anima esa imagen de estudio (4 s, 50 s de espera): la vela se mantiene rígida y consistente entre cuadros. Mucho mejor que cuando Veo animaba nuestra composición.
+- Avatar sosteniendo la vela + voz (8 s, 58 s): se ve creíble, pero el vaso CAMBIÓ (más alto y recto que el real). No pasa fidelidad.
+- Solo revisión visual del coordinador: falta medirlo (proporción + comparación de detalles) antes de adoptarlo.
+- DECISIÓN PENDIENTE DE SAÚL: cambiar la regla a «el modelo puede rehacer la foto como foto de estudio SI el verificador confirma que es el mismo artículo; si no, se usa la composición con píxeles reales».
+- Personajes: únicos por cliente (decisión de Saúl). El molde solo fija estructura (encuadre, formalidad, lugar).
+- Gasto real: no se pudo leer Billing desde esta sesión (sin `gcloud`; Chrome no conectado).
+
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
 - **Score del juez: 44/110 (19:06) → 49/110 (20:55).** Subió por agentes con rol, bitácora y verificación numérica. Lo que el juez NO contó y hay que cerrar: el render no usa el lugar que elige el director; Veo solo-fondo es script suelto; no hay caso con audio; `out/` no se versiona (el jurado no ve bitácora ni video: versionar un ejemplo).

@@ -17,8 +17,8 @@ const STYLES = {
 };
 
 const MOTION = {
-  push_in: { z: [1.0, 1.1], dx: [0, 0] },
-  pull_out: { z: [1.1, 1.0], dx: [0, 0] },
+  push_in: { z: [1.0, 1.06], dx: [0, 0] },
+  pull_out: { z: [1.06, 1.0], dx: [0, 0] },
   pan_left: { z: [1.06, 1.06], dx: [45, -45] },
   pan_right: { z: [1.06, 1.06], dx: [-45, 45] },
   still: { z: [1.0, 1.03], dx: [0, 0] },
@@ -151,7 +151,7 @@ async function ambient(bgImage, rect, w, h) {
 async function makeItemLayer({ item0, base, cut, itemW, zmax, zmin, focal, cx, cy, dxMax, shadow, bgImage, out }) {
   const wmax = Math.round(itemW * zmax);
   const hmax = Math.round(wmax * cut.h / cut.w);
-  const m = Math.round(wmax * 0.08), mb = Math.round(wmax * 0.16);
+  const m = Math.max(Math.round(wmax * 0.08), Math.ceil(dxMax) + 4), mb = Math.round(wmax * 0.16); // margen transparente ≥ paneo
   const LW = wmax + 2 * m, LH = hmax + m + mb;
   const px = await sharp(item0).resize(wmax, hmax, { fit: 'fill' }).raw().toBuffer();
   if (px.length !== wmax * hmax * 4) throw new Error('artículo: canales inesperados');
@@ -307,15 +307,22 @@ async function renderScene(scene, i, ctx, dur) {
   }
   const D = dur.toFixed(3);
   const P = `(t/${D})`;
-  const S = `((${z0}+(${z1 - z0})*${P})/${zmax})`;
-  const DX = `(${mo.dx[0]}+(${mo.dx[1] - mo.dx[0]})*${P})`;
+  // Movimiento del artículo con precisión subpíxel: la capa NO cambia de tamaño ni de posición en enteros
+  // (scale + overlay por cuadro redondeaban a 2 px y el artículo temblaba). Un solo remuestreo afín
+  // (perspective, bicúbico, 1/256 px) hace zoom alrededor del punto de apoyo y el paneo; el overlay queda fijo.
+  const PN = `(on/${(FPS * dur).toFixed(3)})`;
+  const SN = `((${z0}+(${z1 - z0})*${PN})/${zmax})`;
+  const DXN = `(${mo.dx[0]}+(${mo.dx[1] - mo.dx[0]})*${PN})`;
+  const ox = 2 * Math.round((g.cx - lay.fx) / 2), oy = 2 * Math.round((g.cy - lay.fy) / 2); // pares: el overlay sobre yuv420p solo acepta pares
+  const ax = (g.cx - ox).toFixed(3), ay = (g.cy - oy).toFixed(3), fx = lay.fx.toFixed(3), fy = lay.fy.toFixed(3);
+  const sx = (X) => `'(${X}-${ax}-${DXN})/${SN}+${fx}'`, sy = (Y) => `'(${Y}-${ay})/${SN}+${fy}'`;
   const still = (n) => `[${n}:v]loop=loop=-1:size=1:start=0,setpts=N/(${FPS}*TB),format=rgba`;
   const bgChain = live
     ? `[0:v]fps=${FPS},scale=1180:2098:force_original_aspect_ratio=increase,crop=1180:2098,crop=${W}:${H}:x=50:y=89[bg0];${still(textPaths.length + 2)}[velo];[bg0][velo]overlay=0:0,format=yuv420p[bg];`
     : `${still(0)},crop=${W}:${H}:x='50+${i % 2 ? -1 : 1}*30*${P}':y='89+20*${P}',format=yuv420p[bg];`;
   let fg = bgChain +
-    `${still(1)},scale=w='2*trunc(${lay.lw}*${S}/2)':h='2*trunc(${lay.lh}*${S}/2)':eval=frame:flags=bicubic[it];` +
-    `[bg][it]overlay=x='${g.cx}+${DX}-${lay.fx.toFixed(1)}*${S}':y='${g.cy}-${lay.fy.toFixed(1)}*${S}':eval=frame[v0];`;
+    `${still(1)},premultiply=inplace=1,format=gbrap,perspective=x0=${sx(0)}:y0=${sy(0)}:x1=${sx('W')}:y1=${sy(0)}:x2=${sx(0)}:y2=${sy('H')}:x3=${sx('W')}:y3=${sy('H')}:interpolation=cubic:sense=source:eval=frame[it];` +
+    `[bg][it]overlay=x=${ox}:y=${oy}:alpha=premultiplied[v0];`;
   textPaths.forEach((_, k) => {
     const at = (0.12 + 0.16 * k).toFixed(2);
     fg += `${still(k + 2)},fade=t=in:st=${at}:d=0.3:alpha=1[t${k}];[v${k}][t${k}]overlay=x=0:y='26*pow(1-clip((t-${at})/0.35,0,1),3)':eval=frame[v${k + 1}];`;
