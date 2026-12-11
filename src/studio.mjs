@@ -38,11 +38,11 @@ export function studioPrompt({ plan, scene = plan?.scene, strict = false }) {
 
 async function generate(parts, imageConfig) {
   let r;
-  // 429 = cuota por minuto: se espera y se reintenta (no se cobra una llamada rechazada).
-  for (let k = 0; ; k++) {
-    try { r = await call(parts, imageConfig); break; }
-    catch (e) { if (e.status !== 429 || k >= 2) throw e; await new Promise((res) => setTimeout(res, 15000 * (k + 1))); }
-  }
+  // vfetch ya reintenta 429/5xx (5, 15 y 30 s). La cuota por minuto del modelo de imagen tarda más en soltarse cuando hay
+  // varios trabajos a la vez (en el lote r1 siguió en 429 después de 45 s de espera): una última ronda tras 60 s.
+  // Una llamada rechazada no se cobra.
+  try { r = await call(parts, imageConfig); }
+  catch (e) { if (e.status !== 429) throw e; await new Promise((res) => setTimeout(res, 60000)); r = await call(parts, imageConfig); }
   const p = r.candidates?.[0]?.content?.parts?.find((x) => x.inlineData);
   if (!p) throw new Error('el modelo de imagen no devolvió imagen: ' + JSON.stringify(r).slice(0, 300));
   return Buffer.from(p.inlineData.data, 'base64');

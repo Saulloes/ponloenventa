@@ -2,13 +2,14 @@
 // Cada etapa es un agente con un rol y deja una línea en la bitácora: qué hizo y por qué.
 //   oído → analista → director → verificador de hechos → fotógrafo de estudio ⇄ verificador «mismo artículo»
 //        → camarógrafo (Veo anima la foto de estudio) ⇄ verificador → render
-// Respaldo (PEV_STUDIO=off, o si la foto de estudio no pasa dos veces): escenógrafo → recorte + composición → medición.
+// Respaldo (PEV_STUDIO=off, o si la foto de estudio no pasa dos veces): revisión del recorte → escenógrafo → recorte + composición → medición.
+// Tercer camino (si el recorte no sirve o el respaldo no pasa la medición): la foto ORIGINAL a cuadro completo + rótulos. Siempre fiel.
 import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
-import { analyze, plan as makePlan, checkFacts, secondPrices } from './agent.mjs';
+import { analyze, plan as makePlan, checkFacts, secondPrices, checkClaims, stripClaims } from './agent.mjs';
 import { cutout } from './cutout.mjs';
-import { render, renderStudio } from './render.mjs';
-import { checkCutout, checkFrame, checkSameItem, sameItemSummary } from './fidelity.mjs';
+import { render, renderStudio, renderOriginal } from './render.mjs';
+import { checkCutout, checkFrame, checkSameItem, sameItemSummary, reviewCutout, SILHOUETTE } from './fidelity.mjs';
 import { makeStudio } from './studio.mjs';
 import { llmCost, veoCost } from './costs.mjs';
 import { spawn } from 'node:child_process';
@@ -23,7 +24,7 @@ export const AGENTES = {
   estudio: 'Fotógrafo de estudio: rehace la foto casera como foto de anuncio, con el mismo artículo en el lugar que eligió el director',
   camarografo: 'Camarógrafo: anima la foto de estudio con un movimiento lento de cámara (el artículo no se mueve)',
   escenografo: 'Escenógrafo (respaldo): genera el lugar vacío donde se coloca el recorte del artículo (nunca toca el artículo)',
-  hechos: 'Verificador de hechos: rechaza cualquier cifra que el vendedor no confirmó',
+  hechos: 'Verificador de hechos: rechaza cualquier cifra, y cualquier afirmación de estado o calidad, que el vendedor no dijo',
   render: 'Render: arma el video (imagen verificada + rótulos) con herramientas deterministas',
   fidelidad: 'Verificador de fidelidad: compara contra la foto ORIGINAL, con medición y con revisión de detalles, que sea el mismo artículo',
 };
@@ -67,7 +68,7 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   let p = planOverride ? { data: planOverride, meta: { label: 'director (plan reusado)', ms: 0 } } : await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts });
   // Dos precios para lo mismo («400 o lo menos 350»): se publica el primero; el segundo queda vetado para el verificador.
   const banned = secondPrices(state.sellerText);
-  let problems = checkFacts(p.data, facts, { banned });
+  let problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
   state.trace.push({ ...p.meta, label: p.meta.label === 'plan' ? 'director' : p.meta.label, cost_usd: planOverride ? 0 : llmCost(p.meta) });
   let rechazos = 0;
   if (problems.length && !planOverride) {
@@ -76,13 +77,51 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
     nota(state, 'hechos', `Rechacé el plan: usaba cifras que el vendedor no dio (${problems.map((x) => x.number).join(', ')}). Se lo regresé al director.`, 'Un dato inventado en un anuncio es un reclamo seguro.', { ok: false });
     log('Revisando que no haya datos inventados…');
     p = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
-    problems = checkFacts(p.data, facts, { banned });
+    problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
     state.trace.push({ ...p.meta, label: 'director (2.º intento)', cost_usd: llmCost(p.meta) });
   }
   nota(state, 'director', `${p.data.scenes.length} escenas (${p.data.scenes.map((s) => s.type).join(' → ')})${p.data.scene ? `; lugar: ${p.data.scene.setting}` : ''}.`, p.data.decisions.join(' '), { ms: p.meta.ms });
   nota(state, 'hechos', problems.length ? `Quedaron cifras sin confirmar: ${problems.map((x) => x.number).join(', ')}.` : `Todas las cifras del video y de la publicación están en lo que dijo el vendedor${rechazos ? ' (después de 1 corrección)' : ''}.`,
     'Regla: ningún número sale si el vendedor no lo dijo.', { ok: problems.length === 0 });
   if (banned.length) nota(state, 'hechos', `El vendedor dio dos precios; se publica el primero y el otro (${banned.join(', ')}) no aparece en ningún lado.`, 'Regla del producto: con dos precios se publica el primero; no se adivina ni se promedia.', { ok: !problems.some((x) => banned.includes(x.number.replace(/[.,]$/, '').replace(/,/g, ''))) });
+
+  // Afirmaciones de estado o calidad («sin desgaste», «impecable»): solo si el vendedor lo dijo. Un reintento del director con la
+  // lista; si insiste, las frases se quitan sin modelo; si alguna no se pudo quitar, el video no se entrega.
+  const claims = { ok: true, checked: false, unsupported: [], removed: [], left: [] };
+  if (process.env.PEV_CLAIMS !== 'off') {
+    const review = async (label) => {
+      const c = await checkClaims({ planData: p.data, facts, sellerText: state.sellerText });
+      state.trace.push({ ...c.meta, label, cost_usd: llmCost(c.meta) });
+      return c.data.unsupported.map((x) => ({ phrase: x.phrase, field: x.field }));
+    };
+    const lista = (u) => u.map((x) => `«${x.phrase}»`).join(', ');
+    try {
+      log('Revisando que no diga nada que no dijiste…');
+      let uns = await review('verificador de afirmaciones');
+      claims.checked = true; claims.first = uns;
+      if (uns.length && !planOverride) {
+        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas del estado o la calidad que el vendedor no dijo (${lista(uns)}). Se lo regresé al director.`, 'Que algo se vea bien en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
+        const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó estas afirmaciones porque el vendedor NO las dijo; no las uses ni otras parecidas sobre estado o calidad: ${lista(uns)})`] });
+        state.trace.push({ ...p2.meta, label: 'director (corrección de afirmaciones)', cost_usd: llmCost(p2.meta) });
+        const numbers2 = checkFacts(p2.data, facts, { banned, sellerText: state.sellerText });
+        if (numbers2.length <= problems.length) { p = p2; problems = numbers2; uns = await review('verificador de afirmaciones (2.º intento)'); } // si el nuevo plan trae cifras inventadas, se conserva el anterior y se limpian sus frases
+      }
+      if (uns.length) {
+        const s = stripClaims(p.data, uns, { fallbackHeadline: state.analysis.item_name_guess || '' });
+        p.data = s.plan; claims.removed = s.removed; claims.left = s.left;
+        problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
+      }
+      claims.unsupported = uns; claims.ok = claims.left.length === 0;
+      nota(state, 'hechos', !claims.first.length ? 'Ningún rótulo ni la publicación afirma algo del estado o la calidad que el vendedor no haya dicho.'
+        : !uns.length ? `Después de 1 corrección del director, ya no queda ninguna afirmación de estado o calidad sin respaldo (antes: ${lista(claims.first)}).`
+        : claims.ok ? `El director insistió; quité yo mismo las frases sin respaldo: ${claims.removed.map((x) => `«${x}»`).join(', ')}.`
+        : `No pude quitar estas afirmaciones sin respaldo: ${claims.left.map((x) => `«${x}»`).join(', ')}. El video no se entrega así.`,
+        'Regla: estado, condición o calidad solo se afirman si el vendedor lo dijo. Lo que solo se ve en la foto se describe de forma neutra.', { ok: claims.ok });
+    } catch (e) {
+      claims.error = e.message.slice(0, 160); claims.ok = false; // sin revisión no se entrega: los verificadores mandan
+      nota(state, 'hechos', 'No pude revisar las afirmaciones de estado o calidad (falló el revisor): el video no se entrega sin esa revisión.', `Motivo: ${claims.error}`, { ok: false });
+    }
+  }
 
   // El precio que dio el vendedor nunca debe faltar en la publicación (una vez el director lo omitió).
   const precio = (p.data.price_label || '').match(/\d[\d,.]*/)?.[0];
@@ -104,7 +143,7 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   fidelity.respaldo = respaldo;
 
   // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
-  const entregable = problems.length === 0 && fidelity.ok === true;
+  const entregable = problems.length === 0 && claims.ok && fidelity.ok === true;
   if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
   // Sugerencias al entregar. Solo con fuente: nada de porcentajes inventados.
   const sugerencias = [
@@ -113,7 +152,7 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
       why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
       source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
   ];
-  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
+  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0 && claims.ok, problems, claims }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
   await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
   await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
   await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
@@ -123,6 +162,18 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
 // RESPALDO: el camino anterior. Escenógrafo (lugar vacío con Veo) + recorte del artículo compuesto encima + medición.
 // Los píxeles del artículo son los de la foto; se ve menos integrado, pero no depende de que un modelo lo respete.
 async function legacyPath(state, p, { log, reusePlate }) {
+  // Antes de usar el recorte: ¿trae solo el artículo, entero y a buen tamaño? Si no, no se usa.
+  if (process.env.PEV_CUTOUT_REVIEW !== 'off') {
+    log('Revisando el recorte de tu artículo…');
+    const rc = await reviewCutout({ originalPath: state.imagePath, cutout: state.cutout, workDir: path.join(state.workDir, 'render') });
+    state.cutout_review = rc;
+    state.trace.push({ label: 'fidelidad: revisión del recorte', ms: rc.ms, model: rc.model, method: 'Gemini: recorte sobre gris junto a la foto original', cost_usd: rc.cost_usd });
+    if (!rc.ok) {
+      nota(state, 'fidelidad', `El recorte del artículo NO sirve (${rc.problems.join('; ').slice(0, 220)}): no lo uso.`, 'Un recorte con objetos vecinos, mutilado o diminuto da un anuncio malo aunque la proporción «pase».', { ok: false, ms: rc.ms });
+      return originalPath(state, p, { log, motivo: 'el recorte no sirve' });
+    }
+    nota(state, 'fidelidad', `Revisé el recorte junto a la foto: trae solo el artículo (${rc.main_item}), entero y a buen tamaño.`, 'El respaldo pega el recorte sobre un lugar: primero hay que saber que el recorte es el artículo y nada más.', { ok: true, ms: rc.ms });
+  }
   // Escenógrafo: el lugar que eligió el director, generado VACÍO. El artículo real se coloca encima en el render.
   // Si falla o está apagado (PEV_SCENE=off), se usa el fondo liso.
   let plate;
@@ -160,7 +211,22 @@ async function legacyPath(state, p, { log, reusePlate }) {
   nota(state, 'fidelidad', fidelity.error ? `No pude medir: ${fidelity.error}` : `Proporción del artículo: foto ${fidelity.ref_ratio} → video ${fidelity.video_ratio} (${fidelity.change_pct > 0 ? '+' : ''}${fidelity.change_pct}%). ${fidelity.ok ? 'Es el mismo artículo.' : 'CAMBIÓ: este video no se entrega así.'}`,
     `Medición, no opinión: tolerancia ±${fidelity.tolerance_pct ?? 8}%. Un modelo de video ya nos alargó un vaso 22% y el juez visual no lo vio.`, { ok: fidelity.ok, ms: fidelity.ms });
 
-  return { video, fidelity: { ...fidelity, mode: 'recorte' } };
+  if (fidelity.ok !== true) {
+    nota(state, 'fidelidad', 'El video con el recorte no pasó la medición: lo descarto.', 'Antes aquí se detenía la entrega; ahora queda un camino que no puede cambiar el artículo.', { ok: false });
+    return originalPath(state, p, { log, motivo: 'el video con el recorte no pasó la medición', descartado: fidelity });
+  }
+  return { video, fidelity: { ...fidelity, mode: 'recorte', cutout_review: state.cutout_review } };
+}
+
+// TERCER CAMINO: la foto ORIGINAL a cuadro completo con los rótulos encima. No recorta ni redibuja nada: siempre es fiel.
+async function originalPath(state, p, { log, motivo, descartado }) {
+  log('Armando tu video con tu foto tal cual…');
+  const video = await renderOriginal({ plan: p.data, imagePath: state.imagePath, workDir: path.join(state.workDir, 'render'), outPath: path.join(state.workDir, 'video.mp4') });
+  state.trace.push({ label: 'render', ms: video.ms, method: 'sharp + ffmpeg (foto original a cuadro completo)', cost_usd: 0 });
+  nota(state, 'render', `Como ${motivo}, armé el video con la foto ORIGINAL a cuadro completo (${video.duration.toFixed(1)} s, ${video.width}×${video.height}): la foto entera, con relleno desenfocado de ella misma para completar el formato vertical, y los rótulos encima.`,
+    'Este camino no recorta ni redibuja nada: el artículo es exactamente el de la foto. Se ve menos producido, pero nunca muestra algo que no es.', { ms: video.ms });
+  nota(state, 'fidelidad', 'Fidelidad por construcción: el video muestra la foto del vendedor completa y sin modificar.', 'Ningún modelo ni recortador tocó el artículo.', { ok: true });
+  return { video, fidelity: { ok: true, mode: 'original', change_pct: 0, tolerance_pct: 8, motivo, cutout_review: state.cutout_review, descartado } };
 }
 
 const VEO_LOC = process.env.PEV_VEO_LOC || 'us-central1'; // región de Vertex para Veo
@@ -194,7 +260,7 @@ async function studioPath(state, p, { log, reuse }) {
       const c = await checkSameItem({ originalPath: state.imagePath, candidatePath: img.path, workDir: dir, name: `revision_${attempt}`, originalCutout: state.cutout });
       state.trace.push({ label: `fidelidad: foto de estudio${attempt > 1 ? ' (2.º intento)' : ''}`, ms: c.ms, model: c.model, method: 'proporción + silueta + juez de detalles', cost_usd: c.cost_usd });
       nota(state, 'fidelidad', `Foto de estudio ${attempt}/2 contra la foto original: ${sameItemSummary(c)}. ${c.ok ? 'Es el mismo artículo: pasa.' : attempt === 1 ? 'NO pasa: pedí repetirla.' : 'NO pasa otra vez: se usa el respaldo (recorte de la foto real).'}`,
-        'Dos revisiones independientes y las dos tienen que pasar: la medición ve lo que el ojo perdona (un envase más alto) y el juez ve lo que la medición no (un logo o un texto cambiado).', { ok: c.ok, ms: c.ms });
+        'Dos revisiones independientes: la medición ve lo que el ojo perdona (un envase más alto) y el juez ve lo que la medición no (un logo o un texto cambiado). Rechazan la proporción fuera de tolerancia, una diferencia grave del juez o una silueta muy baja; una silueta solo dudosa no rechaza por sí sola.', { ok: c.ok, ms: c.ms });
       st.attempts.push({ attempt, path: img.path, ok: c.ok, numeric: c.numeric, visual: c.visual });
       if (c.ok) { st.image = img.path; st.raw = img.rawPath; st.check = { numeric: c.numeric, visual: c.visual }; }
     }
@@ -208,12 +274,14 @@ async function studioPath(state, p, { log, reuse }) {
   const clipPath = path.join(dir, 'hero.mp4');
   let hero = null, clipCheck = null;
   const big = (st.check.numeric.candidate_box?.w || 0) > 0.72; // si el artículo ya llena el cuadro, acercarse lo cortaría
+  // Los cuadros del clip no pasan por el juez: su silueta no puede caer más de 10 puntos respecto a la de la foto de estudio ya verificada.
+  const clipSilMin = Math.min(SILHOUETTE.min, (st.check.numeric.silhouette_iou ?? SILHOUETTE.min) - 0.1);
   const verifyClip = async () => {
     log('Revisando que el movimiento no lo haya cambiado…');
     const t0 = Date.now(), mids = [];
     for (const at of [1.0, 2.0, 3.0]) {
       const f = await frameAt(clipPath, at, path.join(dir, `hero_${at.toFixed(1)}s.jpg`));
-      const m = await checkSameItem({ originalPath: state.imagePath, candidatePath: f, workDir: dir, name: `revision_clip_${at.toFixed(1)}s`, originalCutout: state.cutout, onlyMeasure: true });
+      const m = await checkSameItem({ originalPath: state.imagePath, candidatePath: f, workDir: dir, name: `revision_clip_${at.toFixed(1)}s`, originalCutout: state.cutout, onlyMeasure: true, silhouetteMin: clipSilMin });
       mids.push({ at, ok: m.ok, change_pct: m.numeric.change_pct, silhouette_iou: m.numeric.silhouette_iou, problems: m.numeric.problems });
       if (!m.ok) break; // con un cuadro malo basta
     }

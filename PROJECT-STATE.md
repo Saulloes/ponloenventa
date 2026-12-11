@@ -81,8 +81,11 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - [x] Imagen de estudio integrada (`src/studio.mjs`) con verificador «mismo artículo» (`checkSameItem`: proporción ±8 % + silueta ≥ 80 % + juez Gemini), un reintento y respaldo a recorte + composición. `PEV_STUDIO=off` fuerza el respaldo. Primeras pruebas: vela con clip de Veo verificado; Mac con foto de estudio fija (el clip giraba la laptop y se descartó); raquetas en respaldo (la foto de estudio se rechazó dos veces). ~150 s y US$0.55–0.75 por video (estimado, `src/costs.mjs`).
 - [x] Dos precios → se publica el primero (`secondPrices` en `src/agent.mjs`). Sin probar de punta a punta hasta el lote.
 - [x] Servidor + web de celular (`server/`, `web/`): 3 pantallas, cola con consulta de estado, «Mandar por WhatsApp», «Cambiar algo», código de acceso y tope diario opcionales, modo simulado `npm run start:fake`. Una prueba real: listo en 73 s. Sin probar en teléfono real ni la instalación como app. `Dockerfile` y `railway.json` sin construir (no hay Docker aquí).
-- [x] Paneles de Deska (`deska/`): producto (con red) y acciones (5 acciones locales). Pasan el validador local `scripts/check-deska.mjs`; SIN probar dentro de Deska. Falta poner el host real tras desplegar.
+- [x] Paneles de Deska (`deska/`): producto (con red) y acciones (5 acciones locales). Pasan el validador local `scripts/check-deska.mjs`; SIN probar dentro de Deska.
 - [x] Lote: `scripts/eval.mjs` + 10 casos en `samples/`. Primera corrida real: ver bitácora.
+- [x] Lote `r1`: 8/10 pasan; el juez del lote dio 23.1/30 (foto de estudio 28.3, respaldo 19.7) y tres problemas repetidos. Arreglos generales: silueta alineada + reintentos ante 429 (`vfetch`), revisión del recorte con tercer camino «foto original a cuadro completo», verificador de afirmaciones de estado/calidad, números con letra (`src/numbers.mjs`).
+- [x] Lote `r2`: 10/10 pasan las comprobaciones automáticas; tiempo mediano 212 s; ~US$0.48 por video (estimado). Calificación visual del juez: ver bitácora.
+- [x] Enlace público: https://web-production-20793921.up.railway.app (Railway, proyecto `ponlo-en-venta`, tope de 25 videos al día, sin código de acceso). Prueba real de punta a punta: listo en 322 s. Sin volumen: un redeploy borra los videos. El panel de Deska ya apunta ahí.
 - En pausa (decisión de Saúl): plantilla de presentador / servicios sin foto.
 - Dev: la llave vive en memoria de `scripts/dev-key-agent.mjs` (una huella); ese proceso solo acepta el host global de Vertex, por eso `.env` local lleva `PEV_VEO_LOC=global`.
 

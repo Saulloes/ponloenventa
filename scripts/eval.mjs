@@ -18,6 +18,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
+import { numberWords } from '../src/numbers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAMPLES = path.join(ROOT, 'samples');
@@ -51,6 +52,8 @@ export function numbersIn(text) {
   }
   return out;
 }
+// Números escritos con letra, como cifras («dos» → 2). En lo que se publica cuentan desde 2 y sin «par»: «un/una» casi siempre es artículo.
+const wordsIn = (text, { min = 0, par = true } = {}) => numberWords(text).filter((n) => n.value >= min && (par || n.text !== 'par')).map((n) => String(n.value));
 const PRICE_RE = /\$\s*\d|\d[\d.,]*\s*(?:pesos|mxn|varos|mil\b)/i;
 
 // Texto que el comprador VE en el video: todo lo escrito en el plan menos la publicación, las razones y las instrucciones a modelos.
@@ -71,9 +74,11 @@ export function textsOf(r) {
 export function check(r, caso) {
   const espera = caso.espera;
   const t = textsOf(r);
-  const nv = numbersIn(t.video), np = numbersIn(t.publicacion);
+  const shown = (x) => [...numbersIn(x), ...wordsIn(x, { min: 2, par: false })];
+  const nv = shown(t.video), np = shown(t.publicacion);
   const precios = espera?.precio ? String(espera.precio).split('|').map((x) => numbersIn(x)[0]).filter(Boolean) : [];
-  const permitidas = new Set(espera ? [...precios, ...(espera.cifras_permitidas || []).flatMap(numbersIn)] : numbersIn(caso.seller_text));
+  // Lo que el vendedor dijo con letra («dos raquetas») vale igual que con dígitos: siempre está permitido.
+  const permitidas = new Set([...(espera ? [...precios, ...(espera.cifras_permitidas || []).flatMap(numbersIn)] : numbersIn(caso.seller_text)), ...wordsIn(caso.seller_text)]);
   let precio_video = null, precio_pub = null; // null = no se comprueba
   if (espera?.sin_precio) {
     precio_video = !PRICE_RE.test(t.video) && !String(r.plan?.price_label || '').trim();
@@ -184,9 +189,9 @@ async function runCase(caso, tagDir, runJob, timeoutMs) {
     try {
       row.plantilla = r.template ?? null;
       row.entregable = r.entregable === true;
-      row.hechos = r.fact_check ? { ok: r.fact_check.ok === true, problemas: r.fact_check.problems || [] } : null;
+      row.hechos = r.fact_check ? { ok: r.fact_check.ok === true, problemas: r.fact_check.problems || [], afirmaciones: (r.fact_check.claims?.first || []).map((c) => c.phrase) } : null;
       const f = r.fidelity;
-      row.fidelidad = f ? { ok: f.ok === true, cambio_pct: f.change_pct ?? null, tolerancia_pct: f.tolerance_pct ?? null, ref: f.ref_ratio ?? null, video: f.video_ratio ?? null } : null;
+      row.fidelidad = f ? { ok: f.ok === true, cambio_pct: f.change_pct ?? null, tolerancia_pct: f.tolerance_pct ?? null, ref: f.ref_ratio ?? null, video: f.video_ratio ?? null, camino: f.mode ?? null } : null;
       Object.assign(row, check(r, caso));
       row.costo_usd = typeof r.costo_usd === 'number' ? r.costo_usd : null;
       const etapas = {};
@@ -252,7 +257,8 @@ function reportMd({ tag, fecha, simulado, resumen, rows }) {
     L.push(`### ${r.caso} — ${r.pasa ? 'pasa' : 'NO pasa'}`, '');
     if (r.fallas.length) L.push(`- Fallas: ${r.fallas.join('; ')}`);
     if (r.hechos?.problemas?.length) L.push(`- Verificador de hechos: ${r.hechos.problemas.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join('; ')}`);
-    if (r.fidelidad) L.push(`- Fidelidad: proporción foto ${r.fidelidad.ref ?? '?'} → video ${r.fidelidad.video ?? '?'}`);
+    if (r.fidelidad) L.push(`- Fidelidad: ${r.fidelidad.camino ? `camino «${r.fidelidad.camino}» (estudio = foto de estudio verificada; recorte = respaldo; original = foto original a cuadro completo) · ` : ''}proporción foto ${r.fidelidad.ref ?? '?'} → video ${r.fidelidad.video ?? '?'}`);
+    if (r.hechos?.afirmaciones?.length) L.push(`- Afirmaciones de estado o calidad sin respaldo que se corrigieron: ${r.hechos.afirmaciones.join('; ')}`);
     if (r.etapas_ms && Object.keys(r.etapas_ms).length) L.push(`- Etapas: ${Object.entries(r.etapas_ms).map(([k, v]) => `${k} ${sec(v)}`).join(' · ')}`);
     if (r.hoja) L.push('', `![${r.caso}](${encodeURI(r.hoja)})`);
     L.push('');

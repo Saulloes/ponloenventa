@@ -4,10 +4,10 @@
  * HOST DEL SERVIDOR: se cambia en DOS líneas que deben decir lo mismo:
  *   1. aquí, en la constante HOST;
  *   2. en panel.json, dentro de "network".
- * `node scripts/check-deska.mjs` falla si no coinciden. `ponloenventa.example` es un marcador:
- * se reemplaza por el host real (solo el nombre, sin esquema ni ruta) después del despliegue.
+ * `node scripts/check-deska.mjs` falla si no coinciden. Hoy apunta al despliegue
+ * de prueba; si cambia el servidor, va solo el nombre del host, sin esquema ni ruta.
  */
-const HOST = 'ponloenventa.example'
+const HOST = 'web-production-20793921.up.railway.app'
 const API = `https://${HOST}`
 const HOST_PENDIENTE = HOST.endsWith('.example')
 

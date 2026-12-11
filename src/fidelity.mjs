@@ -8,6 +8,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { cutout } from './cutout.mjs';
 import { vfetch, openapiURL } from './vertex.mjs';
 import { llmCost } from './costs.mjs';
+import { askJSON } from './llm.mjs';
 
 const TOL = 0.08; // cambio máximo de proporción alto/ancho
 
@@ -59,26 +60,67 @@ async function mainBlob(pngPath) {
     if (!best || n > best.n) best = { n, id, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   }
   if (!best) throw new Error('no encontré el artículo en el cuadro');
-  // Silueta: la mancha, estirada a un cuadro S×S (así se compara la forma sin importar tamaño ni proporción).
+  // Silueta ALINEADA: la mancha se recorta por su caja y se estira a un cuadro S×S, así las dos siluetas quedan centradas y al
+  // mismo tamaño sin importar dónde ni qué tan grande salió el artículo en cada imagen. Se guardan dos versiones:
+  //  - sil: el CONTORNO relleno (cada fila y cada columna se rellena entre sus extremos). Es la que decide: el recorte automático
+  //    deja huecos distintos en cada imagen (rayos de una rueda, plástico transparente, zonas claras) y eso no es un cambio del artículo;
+  //  - silRaw: la máscara tal cual, solo como dato.
   const m = Buffer.alloc(best.w * best.h);
   for (let y = 0; y < best.h; y++) for (let x = 0; x < best.w; x++) m[y * best.w + x] = seen[(best.y0 + y) * W + best.x0 + x] === best.id ? 255 : 0;
-  const sil = await sharp(m, { raw: { width: best.w, height: best.h, channels: 1 } }).resize(S, S, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer();
+  const toS = (buf) => sharp(buf, { raw: { width: best.w, height: best.h, channels: 1 } }).resize(S, S, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer();
+  const env = envelope(m, best.w, best.h);
+  let envArea = 0; for (const v of env) if (v) envArea++;
+  const [silRaw, sil] = await Promise.all([toS(m), toS(env)]);
+  const fill = envArea ? best.n / envArea : 0; // qué tanto del contorno está realmente cubierto por la máscara (1 = macizo)
   // Proporción con precisión de la imagen completa (no de la miniatura de 240 px).
-  return { ratio: best.h / best.w, box: { x: best.x0 / W, y: best.y0 / H, w: best.w / W, h: best.h / H }, sil, touches: best.x0 === 0 || best.y0 === 0 || best.x0 + best.w >= W || best.y0 + best.h >= H };
+  return { ratio: best.h / best.w, box: { x: best.x0 / W, y: best.y0 / H, w: best.w / W, h: best.h / H }, sil, silRaw, fill, touches: best.x0 === 0 || best.y0 === 0 || best.x0 + best.w >= W || best.y0 + best.h >= H };
 }
-function iou(a, b) {
-  let inter = 0, uni = 0;
-  for (let i = 0; i < a.length; i++) { const p = a[i] > 127, q = b[i] > 127; if (p && q) inter++; if (p || q) uni++; }
-  return uni ? inter / uni : 0;
+// Contorno relleno de una máscara: un píxel queda dentro si está entre los extremos de su fila Y entre los de su columna.
+function envelope(m, w, h) {
+  const row = Buffer.alloc(w * h), out = Buffer.alloc(w * h);
+  for (let y = 0; y < h; y++) {
+    let a = -1, b = -1;
+    for (let x = 0; x < w; x++) if (m[y * w + x]) { if (a < 0) a = x; b = x; }
+    for (let x = a; a >= 0 && x <= b; x++) row[y * w + x] = 1;
+  }
+  for (let x = 0; x < w; x++) {
+    let a = -1, b = -1;
+    for (let y = 0; y < h; y++) if (m[y * w + x]) { if (a < 0) a = y; b = y; }
+    for (let y = a; a >= 0 && y <= b; y++) if (row[y * w + x]) out[y * w + x] = 255;
+  }
+  return out;
+}
+// Coincidencia de dos siluetas S×S ya alineadas por su caja; se toleran unos píxeles de desfase (el borde del recorte nunca cae igual).
+function iou(a, b, maxShift = 3) {
+  let best = 0;
+  for (let dy = -maxShift; dy <= maxShift; dy++) for (let dx = -maxShift; dx <= maxShift; dx++) {
+    let inter = 0, uni = 0;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const p = a[y * S + x] > 127, yy = y + dy, xx = x + dx, q = yy >= 0 && yy < S && xx >= 0 && xx < S && b[yy * S + xx] > 127;
+      if (p && q) inter++; if (p || q) uni++;
+    }
+    if (uni && inter / uni > best) best = inter / uni;
+  }
+  return best;
+}
+// Solo para pruebas y diagnóstico: silueta alineada entre dos recortes PNG ya guardados.
+export async function silhouetteOf(pngA, pngB) {
+  const [A, B] = await Promise.all([mainBlob(pngA), mainBlob(pngB)]);
+  return { aligned: +iou(A.sil, B.sil).toFixed(3), raw: +iou(A.silRaw, B.silRaw, 0).toFixed(3), change_pct: +((B.ratio / A.ratio - 1) * 100).toFixed(1), fill: [+A.fill.toFixed(2), +B.fill.toFixed(2)] };
 }
 
 // 3. ¿Es EL MISMO artículo? Para imágenes o cuadros hechos por un modelo (foto de estudio, clip de Veo).
 // Dos revisiones independientes contra la foto ORIGINAL; las dos tienen que pasar:
-//  (a) medición: se recorta el artículo en ambas y se compara proporción alto/ancho (±8 %) y silueta (IoU);
+//  (a) medición: se recorta el artículo en ambas y se compara proporción alto/ancho (±8 %) y silueta alineada (IoU del contorno);
 //  (b) detalles: Gemini lista diferencias en forma, color, partes, marcas y texto, y da veredicto.
 // La medición existe porque un juez visual ya dejó pasar un vaso 22 % más alto; el juez existe porque
 // la medición no ve un logo cambiado.
-const SIL_MIN = 0.8;
+// Silueta (contorno alineado, 0..1): ≥ SIL_MIN pasa sin más; < SIL_VETO rechaza sola; en medio es DUDOSA: el recorte
+// automático no agarró lo mismo en las dos imágenes (objetos calados, varios artículos, fondo revuelto) y no prueba un cambio.
+// Una silueta dudosa no veta: decide la proporción y el juez, pero entonces el juez no puede haber visto NINGUNA diferencia
+// de forma o proporción, ni siquiera menor.
+const SIL_MIN = 0.8, SIL_VETO = 0.35;
+export const SILHOUETTE = { min: SIL_MIN, veto: SIL_VETO };
 const JUDGE_MODEL = process.env.PEV_JUDGE_MODEL || 'gemini-4-hydrogen';
 const gbox = { type: 'object', description: 'Caja que encierra SOLO el artículo (sin manos, personas ni utilería), enteros 0–1000 sobre la imagen completa', properties: { ymin: { type: 'integer' }, xmin: { type: 'integer' }, ymax: { type: 'integer' }, xmax: { type: 'integer' } }, required: ['ymin', 'xmin', 'ymax', 'xmax'] };
 const SAME_SCHEMA = {
@@ -121,11 +163,7 @@ async function judgeSame({ images, prompt, effort }) {
   content.push({ type: 'text', text: prompt });
   const body = { model: 'google/' + JUDGE_MODEL, messages: [{ role: 'system', content: SAME_SYSTEM }, { role: 'user', content }],
     response_format: { type: 'json_schema', json_schema: { name: 'mismo_articulo', schema: SAME_SCHEMA } }, reasoning_effort: effort || process.env.PEV_JUDGE_EFFORT || 'medium' };
-  let j;
-  for (let attempt = 0; ; attempt++) {
-    try { j = await vfetch(openapiURL('global'), body); break; }
-    catch (e) { if (attempt >= 2 || (e.status && e.status < 500 && e.status !== 429)) throw e; await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); }
-  }
+  const j = await vfetch(openapiURL('global'), body); // vfetch ya reintenta 429, 5xx y errores de red
   const text = j.choices?.[0]?.message?.content || '';
   const data = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || 'null');
   if (!data) throw new Error('el juez no devolvió JSON');
@@ -157,7 +195,7 @@ async function measure(imgPath, outPng, { within, cut } = {}) {
   // Caja de la mancha sobre la imagen completa (0..1).
   const inC = { x: (c.bbox.x + bl.box.x * c.bbox.w) / c.source.width, y: (c.bbox.y + bl.box.y * c.bbox.h) / c.source.height, w: bl.box.w * c.bbox.w / c.source.width, h: bl.box.h * c.bbox.h / c.source.height };
   const box = { x: off.x + inC.x * off.w, y: off.y + inC.y * off.h, w: inC.w * off.w, h: inC.h * off.h };
-  return { box, ratio: (box.h * m.height) / (box.w * m.width), sil: bl.sil, touches: bl.touches };
+  return { box, ratio: (box.h * m.height) / (box.w * m.width), sil: bl.sil, silRaw: bl.silRaw, touches: bl.touches };
 }
 
 async function sideBySide(a, boxA, b, boxB, out) {
@@ -170,7 +208,7 @@ async function sideBySide(a, boxA, b, boxB, out) {
 
 // originalCutout (opcional): el recorte de la foto original que ya hizo el pipeline (cutout()), para no repetirlo.
 // → { ok, numeric: { ok, ref_ratio, cand_ratio, change_pct, silhouette_iou, candidate_box, problems }, visual: { ok, differences, verdict }, cost_usd, ms }
-export async function checkSameItem({ originalPath, candidatePath, workDir, name = 'mismo', originalCutout, effort, judge = judgeSame, onlyMeasure = false }) {
+export async function checkSameItem({ originalPath, candidatePath, workDir, name = 'mismo', originalCutout, effort, judge = judgeSame, onlyMeasure = false, silhouetteMin }) {
   const t0 = Date.now();
   workDir ||= path.dirname(candidatePath);
   await mkdir(workDir, { recursive: true });
@@ -184,9 +222,9 @@ export async function checkSameItem({ originalPath, candidatePath, workDir, name
   const cost = () => +calls.reduce((s, m) => s + llmCost(m), 0).toFixed(4);
   const rate = (mA, mB, method) => {
     const change = mB.ratio / mA.ratio - 1, sil = iou(mA.sil, mB.sil);
-    Object.assign(numeric, { method, ref_ratio: +mA.ratio.toFixed(3), cand_ratio: +mB.ratio.toFixed(3), change_pct: +(change * 100).toFixed(1), tolerance_pct: TOL * 100, silhouette_iou: +sil.toFixed(3), silhouette_min: SIL_MIN, candidate_box: mB.box, touches_edge: mB.touches, problems: [] });
+    Object.assign(numeric, { method, ref_ratio: +mA.ratio.toFixed(3), cand_ratio: +mB.ratio.toFixed(3), change_pct: +(change * 100).toFixed(1), tolerance_pct: TOL * 100, silhouette_iou: +sil.toFixed(3), silhouette_raw_iou: +iou(mA.silRaw, mB.silRaw, 0).toFixed(3), silhouette_min: SIL_MIN, silhouette_veto: SIL_VETO, silhouette_doubt: sil < SIL_MIN && sil >= SIL_VETO, candidate_box: mB.box, touches_edge: mB.touches, problems: [] });
     if (Math.abs(change) > TOL) numeric.problems.push(`proporción alto/ancho ${mA.ratio.toFixed(2)} → ${mB.ratio.toFixed(2)} (${change > 0 ? '+' : ''}${(change * 100).toFixed(1)} %)`);
-    if (sil < SIL_MIN) numeric.problems.push(`silueta distinta (coincide ${Math.round(sil * 100)} %)`);
+    if (sil < SIL_VETO) numeric.problems.push(`silueta distinta (coincide ${Math.round(sil * 100)} %, mínimo ${Math.round(SIL_VETO * 100)} %)`);
     numeric.ok = numeric.problems.length === 0;
   };
   const ask = async (pair) => {
@@ -207,6 +245,11 @@ export async function checkSameItem({ originalPath, candidatePath, workDir, name
     pair = await sideBySide(a, mA.box, b, mB.box, path.join(workDir, `${name}_lado_a_lado.jpg`));
   } catch (e) { numeric.error = e.message.slice(0, 160); numeric.problems = ['no pude medir el artículo: ' + numeric.error]; }
   // (b) detalles (onlyMeasure: solo la medición, para revisar varios cuadros de un clip sin pagar un juez por cuadro)
+  // Sin juez, la silueta sí decide: mínimo SIL_MIN, o el que pase quien llama (p. ej. la silueta de la foto de estudio ya verificada menos un margen).
+  if (onlyMeasure) {
+    const min = Math.max(SIL_VETO, Math.min(SIL_MIN, silhouetteMin ?? SIL_MIN));
+    if (numeric.ok && numeric.silhouette_iou < min) { numeric.problems.push(`silueta distinta (coincide ${Math.round(numeric.silhouette_iou * 100)} %, mínimo ${Math.round(min * 100)} %)`); numeric.ok = false; }
+  }
   if (onlyMeasure) return { ok: numeric.ok, numeric, visual: null, pair, calls: 0, cost_usd: 0, ms: Date.now() - t0 };
   let visual;
   try {
@@ -225,14 +268,67 @@ export async function checkSameItem({ originalPath, candidatePath, workDir, name
       if (!first.ok) visual.differences = [...first.differences.filter((d) => d.severity === 'grave'), ...visual.differences];
     }
   } catch (e) { visual = { ok: false, error: e.message.slice(0, 160), differences: [], verdict: 'No pude comparar los detalles.' }; }
+  // Silueta dudosa: pasa solo si el juez no vio ninguna diferencia de forma o proporción (ni menor).
+  if (numeric.ok && numeric.silhouette_doubt && visual.ok) {
+    const shape = visual.differences.filter((d) => d.aspect === 'forma' || d.aspect === 'proporcion');
+    if (shape.length) { visual.ok = false; visual.doubt_veto = true; numeric.problems.push(`silueta dudosa (${Math.round(numeric.silhouette_iou * 100)} %) y el juez vio una diferencia de forma: ${shape[0].description.slice(0, 120)}`); numeric.ok = false; }
+  }
   return { ok: numeric.ok && visual.ok, numeric, visual, pair, model: calls[0]?.model, calls: calls.length, usage: calls.map((c) => c.usage), cost_usd: cost(), ms: Date.now() - t0 };
 }
 
 // Resumen de una línea para la bitácora.
 export function sameItemSummary(c) {
   const n = c.numeric, v = c.visual || { differences: [], error: 'sin juez' };
-  const med = n.error ? `medición: ${n.problems[0]}` : `proporción ${n.ref_ratio} → ${n.cand_ratio} (${n.change_pct > 0 ? '+' : ''}${n.change_pct} %, tolerancia ±${n.tolerance_pct} %), silueta ${Math.round(n.silhouette_iou * 100)} % (mín. ${Math.round(n.silhouette_min * 100)} %)`;
+  const med = n.error ? `medición: ${n.problems[0]}` : `proporción ${n.ref_ratio} → ${n.cand_ratio} (${n.change_pct > 0 ? '+' : ''}${n.change_pct} %, tolerancia ±${n.tolerance_pct} %), silueta ${Math.round(n.silhouette_iou * 100)} %${n.silhouette_iou >= n.silhouette_min ? '' : n.silhouette_iou < (n.silhouette_veto ?? n.silhouette_min) ? ' (muy baja: rechaza)' : ' (dudosa: el recorte automático no agarró lo mismo en las dos imágenes; no veta sola, deciden la proporción y el juez)'}`;
   const g = v.differences.filter((d) => d.severity === 'grave'), m = v.differences.length - g.length;
   const det = v.error ? `detalles: ${v.error}` : `detalles: ${g.length} diferencia${g.length === 1 ? '' : 's'} grave${g.length === 1 ? '' : 's'}${m ? ` y ${m} menor${m === 1 ? '' : 'es'}` : ''}${g.length ? ` (${g.map((d) => d.description).join('; ').slice(0, 220)})` : ''}`;
   return `${med}; ${det}`;
+}
+
+// 4. ¿El recorte sirve para armar el video? El respaldo pega el recorte sobre un fondo: si el recorte trae objetos vecinos,
+// le falta un pedazo al artículo o dejó solo una parte diminuta, el video sale mal aunque la proporción «pase».
+// Gemini mira la foto original junto al recorte puesto sobre gris neutro EN SU MISMO LUGAR Y TAMAÑO dentro de la foto.
+const CUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    main_item: { type: 'string', description: 'Qué es el artículo principal que se vende, en pocas palabras' },
+    only_main_item: { type: 'boolean', description: 'true si lo que quedó en el recorte es SOLO el artículo principal (sin objetos vecinos, muebles, manos, personas ni pedazos de fondo)' },
+    complete: { type: 'boolean', description: 'true si el recorte conserva TODO lo que la foto muestra del artículo (no le faltan partes, no tiene huecos ni mordidas, no quedó solo un fragmento)' },
+    reasonable_size: { type: 'boolean', description: 'true si lo recortado es el artículo a un tamaño útil (no una parte diminuta ni manchas sueltas)' },
+    problems: { type: 'array', items: { type: 'string' }, description: 'Qué está mal, concreto y corto, en español. Vacío si todo está bien.' },
+  },
+  required: ['main_item', 'only_main_item', 'complete', 'reasonable_size', 'problems'],
+  additionalProperties: false,
+};
+const CUT_SYSTEM = `Eres el revisor de recortes de un anuncio. Imagen 1: la FOTO ORIGINAL del vendedor. Imagen 2: lo que un recortador automático conservó de esa foto, sobre fondo gris liso, en el mismo lugar y tamaño que tenía en la foto (todo lo gris se eliminó).
+El recorte se va a pegar sobre otro fondo para el anuncio. Decide si sirve:
+- only_main_item: lo conservado es solo el artículo que se vende (si son varias piezas del mismo artículo o lote, cuentan todas). Falla si quedaron objetos vecinos, el mueble o soporte donde está apoyado, manos, o pedazos grandes de fondo.
+- complete: no le falta nada de lo que la foto sí muestra del artículo. Falla si se comió una parte, si dejó huecos donde hay artículo, o si solo quedó un fragmento. Huecos reales del objeto (entre los rayos de una rueda, el asa de una taza) no cuentan como falla.
+- reasonable_size: lo conservado es el artículo a un tamaño útil, no un pedacito ni manchas sueltas.
+Lo que NO es falla: defectos pequeños del contorno que nadie notaría en un anuncio visto en el celular (un resto fino de fondo pegado al borde, un borde algo irregular, un huequito, una sombra pegada). Falla solo lo que un comprador notaría a simple vista: otro objeto reconocible, el soporte o mueble, una parte del artículo que falta, o que quedó solo un fragmento.
+Si dudas entre un defecto pequeño y uno notorio, mira qué fracción de lo conservado ocupa: menos de una vigésima parte es pequeño. Si la imagen 2 está casi toda gris o casi nada gris, falla.`;
+
+// → { ok, main_item, only_main_item, complete, reasonable_size, problems, preview, cost_usd, ms }
+export async function reviewCutout({ originalPath, cutout: cut, workDir, name = 'revision_recorte', ask = askJSON }) {
+  const t0 = Date.now();
+  await mkdir(workDir, { recursive: true });
+  const a = path.join(workDir, `${name}_original.jpg`), b = path.join(workDir, `${name}_recorte.jpg`);
+  const k = Math.min(1, 1200 / Math.max(cut.source.width, cut.source.height));
+  const sw = Math.round(cut.source.width * k), sh = Math.round(cut.source.height * k);
+  const piece = await sharp(cut.path).resize(Math.max(1, Math.round(cut.bbox.w * k)), Math.max(1, Math.round(cut.bbox.h * k)), { fit: 'fill' }).png().toBuffer({ resolveWithObject: true });
+  const left = Math.max(0, Math.min(sw - piece.info.width, Math.round(cut.bbox.x * k))), top = Math.max(0, Math.min(sh - piece.info.height, Math.round(cut.bbox.y * k)));
+  await Promise.all([
+    sharp(originalPath).rotate().resize(sw, sh, { fit: 'fill' }).jpeg({ quality: 88 }).toFile(a),
+    sharp({ create: { width: sw, height: sh, channels: 3, background: '#808080' } }).composite([{ input: piece.data, left, top }]).jpeg({ quality: 88 }).toFile(b),
+  ]);
+  try {
+    const r = await ask({ label: 'revisión del recorte', system: CUT_SYSTEM, schema: CUT_SCHEMA, images: [a, b], prompt: 'Imagen 1: foto original. Imagen 2: el recorte sobre gris. Revisa y devuelve el JSON.' });
+    const d = r.data, ok = d.only_main_item === true && d.complete === true && d.reasonable_size === true;
+    const problems = (d.problems || []).filter(Boolean);
+    if (!ok && !problems.length) problems.push(!d.only_main_item ? 'el recorte trae algo más que el artículo' : !d.complete ? 'al artículo le falta una parte' : 'el artículo quedó muy pequeño');
+    return { ok, main_item: d.main_item, only_main_item: d.only_main_item, complete: d.complete, reasonable_size: d.reasonable_size, problems, preview: b, model: r.meta.model, cost_usd: llmCost(r.meta), ms: Date.now() - t0 };
+  } catch (e) {
+    // Sin revisión no se confía en el recorte: quien llama usa la foto original a cuadro completo.
+    return { ok: false, error: e.message.slice(0, 160), problems: ['no pude revisar el recorte'], preview: b, cost_usd: 0, ms: Date.now() - t0 };
+  }
 }

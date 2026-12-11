@@ -296,10 +296,11 @@ async function createJob(req, res) {
   if (isJson) {
     let j; try { j = JSON.parse(body.toString('utf8')); } catch { throw new HttpError(400, 'No pude leer lo que enviaste. Inténtalo otra vez.'); }
     ({ texto, plantilla, codigo } = j);
-    if (j.foto) {
-      const m = /^data:([^;,]+)?(?:;[^,]*)?,(.*)$/s.exec(String(j.foto));
+    const foto = j.foto || j.foto_base64; // el panel de Deska la manda como foto_base64
+    if (foto) {
+      const m = /^data:([^;,]+)?(?:;[^,]*)?,(.*)$/s.exec(String(foto));
       if (m && m[1] && !m[1].startsWith('image/')) throw new HttpError(400, 'Eso no parece una foto. Sube una imagen (JPG o PNG).');
-      fotoBuf = Buffer.from(m ? m[2] : String(j.foto), 'base64');
+      fotoBuf = Buffer.from(m ? m[2] : String(foto), 'base64');
     }
   } else if (ct.includes('multipart/form-data')) {
     const { campos, archivos } = parseMultipart(body, ct);

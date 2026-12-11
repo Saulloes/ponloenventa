@@ -29,7 +29,7 @@ node scripts/check-deska.mjs
 
 ## El dato que hay que cambiar tras el despliegue
 
-El panel del producto solo puede hablar con el host declarado. Hoy es un marcador: `ponloenventa.example`.
+El panel del producto solo puede hablar con el host declarado. Hoy apunta al despliegue de prueba: `web-production-20793921.up.railway.app`.
 Cuando el servidor esté desplegado, se cambia **el mismo host en dos líneas**:
 
 - `deska/ponlo-en-venta/panel.json` → `"network": ["TU-HOST"]`

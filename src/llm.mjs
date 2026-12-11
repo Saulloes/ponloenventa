@@ -104,11 +104,7 @@ async function viaVertex({ system, prompt, images, schema }) {
     response_format: { type: 'json_schema', json_schema: { name: 'respuesta', schema: simplify(schema) } },
     reasoning_effort: process.env.PEV_EFFORT || 'low',
   };
-  let j;
-  for (let attempt = 0; ; attempt++) {
-    try { j = await vfetch(openapiURL('global'), body); break; }
-    catch (e) { if (attempt >= 2 || (e.status && e.status < 500 && e.status !== 429)) throw e; await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); }
-  }
+  const j = await vfetch(openapiURL('global'), body); // vfetch ya reintenta 429, 5xx y errores de red
   const text = j.choices?.[0]?.message?.content || '';
   return { data: extractJSON(text), usage: j.usage, model: 'vertex/' + MODEL };
 }

@@ -1,6 +1,7 @@
 // El agente: mira la foto, entiende lo que el vendedor dijo, pregunta solo lo que
 // afecta la venta y luego toma TODAS las decisiones creativas del video.
 import { askJSON } from './llm.mjs';
+import { numberWords, wordNumbers } from './numbers.mjs';
 
 const box = {
   type: 'object',
@@ -170,6 +171,12 @@ DATOS:
 - Lo que el vendedor no dijo (zona, envío, medidas) no se menciona ni se insinúa.
 - DOS PRECIOS: si en sus palabras aparecen dos precios para lo mismo («400 o lo menos 350»), se publica el PRIMERO y solo ese, en el video y en la publicación. El segundo no se menciona ni se insinúa («negociable», «desde…»): no está en HECHOS CONFIRMADOS y el revisor automático rechaza el plan si aparece.
 
+ESTADO Y CALIDAD (regla dura; un revisor automático rechaza el plan si la rompes):
+- Los rótulos del video y la publicación solo pueden AFIRMAR estado, condición, calidad, funcionamiento, limpieza, uso, autenticidad o cuidado del artículo si el VENDEDOR lo dijo (está en HECHOS CONFIRMADOS o en sus palabras). Usa su misma idea, sin subirle: si dijo «casi no la usé», no escribas «como nueva»; si dijo «funciona», no escribas «funciona perfecto».
+- Lo que solo se VE en la foto se puede describir de forma NEUTRA: color, tipo, material evidente, partes y accesorios visibles, textos o marcas legibles («color azul», «con su cable», «teclado en español»). NUNCA como juicio de estado: prohibido «sin desgaste», «sin rayones», «impecable», «en muy buen estado», «como nuevo», «bien cuidado», «teclas limpias», «pantalla intacta», «de excelente calidad», «resistente», «original», si el vendedor no lo dijo. Que algo se vea bien en la foto no lo vuelve un hecho.
+- Si el vendedor PIDIÓ que el video transmita algo («que se vea que está bien cuidada»), eso es un deseo de estilo, no un hecho: lógralo con el encuadre, el lugar y sus hechos reales, no escribiendo la afirmación.
+- Si no dijo nada del estado, no hables del estado: describe qué es y deja que la foto hable.
+
 VOZ:
 - Los textos suenan a la persona que vende, no a una tienda. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
 - Nada de frases vacías ("¡increíble oportunidad!") ni tono de catálogo ("tengo disponible", "elaborada con").
@@ -202,16 +209,134 @@ export function secondPrices(sellerText = '') {
   return out;
 }
 
-export function checkFacts(planData, facts, { banned = [] } = {}) {
-  const WORDS = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, par: 2 };
+// Los números con letra valen igual que con dígitos, en los dos sentidos: «dos» en lo que dijo el vendedor permite «2» en el
+// video, y un «tres» en el video que el vendedor no dijo se rechaza igual que un «3». (sellerText: sus palabras tal cual; de ahí
+// solo se toman los números escritos con letra, porque el analista a veces los omite de los hechos.)
+export function checkFacts(planData, facts, { banned = [], sellerText = '' } = {}) {
   const joined = facts.join(' ').toLowerCase();
   const factNums = new Set((joined.match(/\d[\d,.]*/g) || []).map(norm));
+  for (const n of [...wordNumbers(joined), ...wordNumbers(sellerText)]) factNums.add(n);
   for (const b of banned) factNums.delete(b); // segundo precio: no se publica aunque esté anotado
-  for (const [w, n] of Object.entries(WORDS)) if (new RegExp(`\\b${w}\\b`).test(joined)) factNums.add(String(n));
   const texts = [planData.headline, planData.price_label, ...planData.scenes.flatMap((s) => [s.title, s.subtitle, ...s.bullets]),
     planData.listing.marketplace_title, planData.listing.marketplace_description, planData.listing.whatsapp_message];
   const problems = [];
-  for (const t of texts) for (const n of t.match(/\d[\d,.]*/g) || []) if (!factNums.has(norm(n))) problems.push({ number: n, text: t });
+  for (const t of texts) {
+    for (const n of t.match(/\d[\d,.]*/g) || []) if (!factNums.has(norm(n))) problems.push({ number: n, text: t });
+    // Con letra: desde 2 («un/una» casi siempre es artículo) y sin «par» (un par de tenis no es un dato nuevo).
+    for (const n of numberWords(t)) if (n.value >= 2 && n.text !== 'par' && !factNums.has(String(n.value))) problems.push({ number: n.text, text: t });
+  }
   return problems;
 }
 const norm = (n) => n.replace(/[.,]$/, '').replace(/,/g, '');
+
+// ---------- 4. VERIFICADOR DE AFIRMACIONES ----------
+// checkFacts solo ve cifras. Esto revisa las afirmaciones de estado o calidad («sin desgaste», «impecable», «teclas limpias»):
+// cada una debe estar respaldada por algo que el VENDEDOR dijo. Lo que solo se ve en la foto no respalda un juicio de estado.
+const CLAIMS_SCHEMA = {
+  type: 'object',
+  properties: {
+    claims: {
+      type: 'array',
+      description: 'TODAS las afirmaciones de estado, condición, calidad, funcionamiento, limpieza, uso, autenticidad o cuidado del artículo que aparecen en los textos. Vacío si no hay.',
+      items: {
+        type: 'object',
+        properties: {
+          phrase: { type: 'string', description: 'La afirmación COPIADA LETRA POR LETRA del texto (el tramo más corto que la contiene, sin cambiar mayúsculas, acentos ni signos)' },
+          field: { type: 'string', description: 'Identificador del texto donde aparece, tal como viene entre corchetes' },
+          seller_support: { type: 'string', description: 'Cita textual de lo que dijo el vendedor que la respalda, o "" si no dijo nada que la respalde' },
+          supported: { type: 'boolean', description: 'true solo si el vendedor dijo eso mismo o algo que lo implica directamente, sin exagerarlo' },
+        },
+        required: ['phrase', 'field', 'seller_support', 'supported'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['claims'],
+  additionalProperties: false,
+};
+const CLAIMS_SYSTEM = `Eres el revisor de afirmaciones de un anuncio de segunda mano o de un producto casero. Recibes lo que DIJO el vendedor y los TEXTOS del anuncio (rótulos del video y publicación).
+Tu trabajo: listar cada afirmación sobre el ESTADO, CONDICIÓN, CALIDAD, FUNCIONAMIENTO, LIMPIEZA, USO, AUTENTICIDAD o CUIDADO del artículo que aparezca en los textos, y decir si el vendedor la respaldó.
+Sí son afirmaciones de este tipo: «sin desgaste», «sin rayones», «impecable», «en muy buen estado», «como nuevo», «bien cuidada», «teclas limpias», «funciona perfecto», «listo para usarse», «de excelente calidad», «resistente», «original», «casi sin uso», «nunca usado».
+NO son afirmaciones de este tipo (no las listes): descripciones neutras de lo que se ve (color, tipo, material, partes, accesorios, marcas o textos legibles), el precio, cantidades, la zona o la entrega, invitaciones («mándame mensaje»), y defectos o desgaste que el anuncio reconoce («tiene un raspón»): la honestidad no necesita respaldo.
+Respaldo: una afirmación está respaldada solo si el vendedor dijo eso mismo o algo que lo implica directamente. No vale exagerar: «casi no la usé» respalda «casi sin uso» pero NO «como nueva» ni «impecable»; «funciona» no respalda «funciona perfecto»; «nuevas, con su etiqueta» sí respalda «nuevas». Un deseo del vendedor sobre el video («quiero que se vea bien cuidada») NO es un hecho y no respalda nada. Que algo se vea bien en la foto tampoco.
+Copia cada frase letra por letra del texto donde aparece. Ante la duda sobre si el vendedor lo dijo, supported = false.`;
+
+// Textos que ve el comprador, con un identificador estable para cada uno.
+export function planTexts(planData) {
+  const out = [{ field: 'headline', text: planData.headline }];
+  planData.scenes.forEach((s, i) => {
+    out.push({ field: `scenes[${i}].title`, text: s.title }, { field: `scenes[${i}].subtitle`, text: s.subtitle });
+    (s.bullets || []).forEach((b, k) => out.push({ field: `scenes[${i}].bullets[${k}]`, text: b }));
+  });
+  const l = planData.listing;
+  out.push({ field: 'listing.marketplace_title', text: l.marketplace_title }, { field: 'listing.marketplace_description', text: l.marketplace_description }, { field: 'listing.whatsapp_message', text: l.whatsapp_message });
+  return out.filter((t) => String(t.text || '').trim());
+}
+
+// → { data: { unsupported: [{ phrase, field }], claims }, meta }
+export async function checkClaims({ planData, facts, sellerText }) {
+  const texts = planTexts(planData);
+  const r = await askJSON({
+    label: 'afirmaciones',
+    system: CLAIMS_SYSTEM,
+    schema: CLAIMS_SCHEMA,
+    prompt: `LO QUE DIJO EL VENDEDOR, CON SUS PALABRAS:\n"""${sellerText || ''}"""\n\nHECHOS QUE SE ANOTARON DE LO QUE DIJO:\n${facts.map((f) => '- ' + f).join('\n')}\n\nTEXTOS DEL ANUNCIO:\n${texts.map((t) => `[${t.field}] ${t.text}`).join('\n')}\n\nLista las afirmaciones de estado o calidad y si están respaldadas. Devuelve el JSON.`,
+  });
+  const claims = (r.data.claims || []).filter((c) => c.phrase && c.phrase.trim().length >= 3);
+  return { data: { claims, unsupported: claims.filter((c) => c.supported !== true) }, meta: r.meta };
+}
+
+// Quita del plan, sin modelo, las frases sin respaldo. Rótulos: se borra la frase (una viñeta que la contiene se va completa).
+// Publicación: se borra el inciso o la oración. Devuelve { plan, removed: [..], left: [..] }; `left` = frases que no se encontraron
+// tal cual en ningún texto y por eso no se pudieron quitar (quien llama no debe entregar así).
+const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function findFolded(text, phrase) { // posición de `phrase` en `text` sin distinguir mayúsculas ni acentos
+  const t = [...String(text || '')], f = t.map((ch) => fold(ch) || ch), p = fold(phrase).trim();
+  if (!p) return null;
+  let acc = '', map = [];
+  f.forEach((ch, i) => { for (const c of ch) { acc += c; map.push(i); } });
+  const at = acc.indexOf(p);
+  if (at < 0) return null;
+  const a = map[at], b = map[at + p.length - 1] + 1;
+  return { start: t.slice(0, a).join('').length, end: t.slice(0, b).join('').length };
+}
+const tidy = (s) => s.replace(/\s+([,.;:!?])/g, '$1').replace(/([,;:])\s*(?=[,.;:!?])/g, '').replace(/^[\s,;:.·•–—-]+/, '').replace(/[\s,;:·•–—-]+$/, '').replace(/\s+(y|e|o|pero|con|sin|de|en)$/i, '').replace(/\s{2,}/g, ' ').trim();
+const cutPhrase = (text, phrase) => { const m = findFolded(text, phrase); return m ? tidy(text.slice(0, m.start) + ' ' + text.slice(m.end)) : null; };
+// Publicación: dentro de la oración se quita el inciso (entre comas) que trae la frase; si la oración es un solo inciso, se va entera.
+function cutSentence(text, phrase) {
+  if (!findFolded(text, phrase)) return null;
+  const line = (ln) => ln.split(/(?<=[.!?…])\s+/).map((sen) => {
+    if (!findFolded(sen, phrase)) return sen;
+    const end = sen.match(/[.!?…]+$/)?.[0] || '', parts = sen.slice(0, sen.length - end.length).split(/,\s+/);
+    const keep = parts.filter((c) => !findFolded(c, phrase));
+    return keep.length && parts.length > 1 ? tidy(keep.join(', ')) + end : '';
+  }).filter(Boolean).join(' ');
+  return String(text).split('\n').map(line).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {}) {
+  const plan = JSON.parse(JSON.stringify(planData));
+  const removed = [], left = [];
+  // Primero las frases largas: si «impecable» se quita antes, «la caja está impecable» ya no se encuentra y parecería pendiente.
+  const phrases = [...new Set(unsupported.map((u) => u.phrase))].sort((a, b) => b.length - a.length);
+  const before = planTexts(planData).map((t) => t.text);
+  for (const phrase of phrases) {
+    let hit = false;
+    const short = (get, set) => { const v = cutPhrase(get(), phrase); if (v != null) { set(v); hit = true; } };
+    short(() => plan.headline, (v) => { plan.headline = v || fallbackHeadline.slice(0, 32); });
+    for (const s of plan.scenes) {
+      short(() => s.title, (v) => { s.title = v; });
+      short(() => s.subtitle, (v) => { s.subtitle = v; });
+      const keep = (s.bullets || []).filter((b) => !findFolded(b, phrase));
+      if (keep.length !== (s.bullets || []).length) { s.bullets = keep; hit = true; }
+    }
+    for (const k of ['marketplace_title', 'marketplace_description', 'whatsapp_message']) {
+      const v = k === 'marketplace_title' ? cutPhrase(plan.listing[k], phrase) : cutSentence(plan.listing[k], phrase);
+      if (v != null) { plan.listing[k] = v; hit = true; }
+    }
+    (hit || before.some((t) => findFolded(t, phrase)) ? removed : left).push(phrase); // estaba en el plan original y ya se fue con otra frase
+  }
+  // Una escena de datos sin viñetas no dice nada: se quita (siempre quedan hero y cierre).
+  plan.scenes = plan.scenes.filter((s) => s.type !== 'facts' || (s.bullets || []).some((b) => b.trim()));
+  if (!plan.listing.marketplace_title.trim()) plan.listing.marketplace_title = (plan.headline || fallbackHeadline).slice(0, 80);
+  return { plan, removed, left };
+}

@@ -38,8 +38,11 @@ flowchart LR
 Entrega: MP4 vertical 1080×1920 + título y descripción para Marketplace + mensaje de WhatsApp.
 
 ## Fidelidad
-El artículo nunca se redibuja con IA. Sus píxeles se copian de la foto original; solo cambian
-fondo, sombra, encuadre y movimiento. Color, marca, forma, cantidad y desgaste se conservan.
+El anuncio muestra EL artículo del vendedor, no uno parecido. Hay tres caminos, del más vistoso al más seguro:
+1. **Foto de estudio**: un modelo de imagen rehace la foto casera (fondo, luz, encuadre) y un verificador la compara contra la original (proporción, silueta y un juez visual). Solo se usa si es el mismo artículo; se reintenta una vez.
+2. **Recorte + composición**: los píxeles reales del artículo sobre un fondo generado, si un revisor confirma que el recorte está limpio y entero.
+3. **Foto original a cuadro completo** con los rótulos encima: no redibuja nada.
+Además, un verificador de afirmaciones quita lo que el vendedor no dijo («sin desgaste», «impecable»).
 
 ## Probar
 ```bash

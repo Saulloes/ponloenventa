@@ -468,7 +468,6 @@ async function studioScene({ name, dir, bg, layers, dur }) {
 export async function renderStudio({ plan, studioPath, heroClip, itemBox, workDir, outPath }) {
   const t0 = Date.now();
   await mkdir(workDir, { recursive: true });
-  const accent = brightAccent(plan.accent_color);
   const box = itemBox || { x: 0.2, y: 0.3, w: 0.6, h: 0.4 };
   const bx = box.x + box.w / 2, by = box.y + box.h / 2;
   const base = path.join(workDir, 'estudio_base.png'), soft = path.join(workDir, 'estudio_suave.png'), close = path.join(workDir, 'estudio_cierre.png');
@@ -480,12 +479,40 @@ export async function renderStudio({ plan, studioPath, heroClip, itemBox, workDi
   const zw = Math.round(W * Z), zh = Math.round(H * Z);
   const top = Math.max(0, Math.min(zh - H, Math.round(H * (by * Z - 0.36)))), left = Math.max(0, Math.min(zw - W, Math.round(bx * zw - W / 2)));
   await sharp(studioPath).resize(zw, zh, { fit: 'cover' }).extract({ left, top, width: W, height: H }).png({ compressionLevel: 2 }).toFile(close);
+  return threeScenes({ plan, base, soft, close, box, heroClip, heroCenter: { x: bx * W, y: by * H }, closeCenter: { x: bx * zw - left, y: by * zh - top }, workDir, outPath, t0 });
+}
 
+// TERCER CAMINO: la foto ORIGINAL a cuadro completo, sin recortar ni redibujar nada. Se usa cuando la foto de estudio no pasó
+// y el recorte automático tampoco sirve (trae objetos vecinos, mutila el artículo o lo deja diminuto). La foto entera se coloca
+// sobre un relleno hecho con ella misma, muy desenfocada, para completar el 9:16; los rótulos van encima. Fiel por construcción.
+async function fullFrame(imagePath, out, { maxH, cy }) {
+  const src = await sharp(imagePath).rotate().toBuffer();
+  const fg = await sharp(src).resize(W, maxH, { fit: 'inside' }).png({ compressionLevel: 2 }).toBuffer({ resolveWithObject: true });
+  const left = Math.round((W - fg.info.width) / 2), top = Math.max(0, Math.min(H - fg.info.height, Math.round(cy - fg.info.height / 2)));
+  const bg = await sharp(src).resize(W, H, { fit: 'cover' }).blur(40).modulate({ brightness: 0.72, saturation: 0.9 }).toBuffer();
+  await sharp(bg).composite([{ input: fg.data, left, top }]).png({ compressionLevel: 2 }).toFile(out);
+  return { x: left / W, y: top / H, w: fg.info.width / W, h: fg.info.height / H };
+}
+export async function renderOriginal({ plan, imagePath, workDir, outPath }) {
+  const t0 = Date.now();
+  await mkdir(workDir, { recursive: true });
+  const base = path.join(workDir, 'original_base.png'), soft = path.join(workDir, 'original_suave.png'), close = path.join(workDir, 'original_cierre.png');
+  // Primera escena: la foto entera, tan grande como quepa sin cortarla. Cierre: la foto entera en la mitad de arriba; el precio abajo.
+  const box = await fullFrame(imagePath, base, { maxH: 1500, cy: 1000 });
+  const cbox = await fullFrame(imagePath, close, { maxH: 820, cy: 590 });
+  await sharp(base).blur(22).modulate({ brightness: 0.5, saturation: 0.9 }).png({ compressionLevel: 2 }).toFile(soft);
+  const c = (b) => ({ x: (b.x + b.w / 2) * W, y: (b.y + b.h / 2) * H });
+  const r = await threeScenes({ plan, base, soft, close, box, heroClip: null, heroCenter: c(box), closeCenter: c(cbox), heroZoom: [1.0, 1.05], workDir, outPath, t0 });
+  return { ...r, hero: 'foto original a cuadro completo', photo_box: box };
+}
+
+async function threeScenes({ plan, base, soft, close, box, heroClip, heroCenter, closeCenter, heroZoom = [1.0, 1.09], workDir, outPath, t0 }) {
+  const accent = brightAccent(plan.accent_color);
   const hasFacts = (plan.scenes.find((x) => x.type === 'facts')?.bullets || []).some((b) => T.clean(b, 700));
   const parts = [
-    { name: 'e0_hero', dur: 4, bg: heroClip ? { clip: heroClip } : { still: base, z: [1.0, 1.09], cx: bx * W, cy: by * H }, layers: studioLayers('hero', plan, accent, box) },
+    { name: 'e0_hero', dur: 4, bg: heroClip ? { clip: heroClip } : { still: base, z: heroZoom, cx: heroCenter.x, cy: heroCenter.y }, layers: studioLayers('hero', plan, accent, box) },
     ...(hasFacts ? [{ name: 'e1_datos', dur: 2.8, bg: { still: soft, z: [1.08, 1.02], cx: W / 2, cy: H / 2 }, layers: studioLayers('facts', plan, accent) }] : []),
-    { name: 'e2_cierre', dur: hasFacts ? 3.2 : 4, bg: { still: close, z: [1.0, 1.05], cx: bx * zw - left, cy: by * zh - top }, layers: studioLayers('cta', plan, accent) },
+    { name: 'e2_cierre', dur: hasFacts ? 3.2 : 4, bg: { still: close, z: [1.0, 1.05], cx: closeCenter.x, cy: closeCenter.y }, layers: studioLayers('cta', plan, accent) },
   ];
   const files = await Promise.all(parts.map((p, i) => studioScene({ ...p, dir: workDir, dur: p.dur + (i < parts.length - 1 ? XF : 0) })));
   const total = await joinScenes(files, parts.map((p) => p.dur), outPath, SF);
