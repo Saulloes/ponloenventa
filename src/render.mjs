@@ -50,6 +50,15 @@ async function makeBackground(style, accent, out) {
   await sharp(Buffer.from(svg)).png().toFile(out);
 }
 
+// Fondo para escenas con texto cuando hay un lugar generado: un cuadro del lugar, desenfocado y aclarado.
+async function makePlateBackground(plate, out) {
+  const frame = out.replace(/\.png$/, '_plate.jpg');
+  await run(['-ss', '1', '-i', plate, '-frames:v', '1', '-q:v', '2', frame]);
+  const bw = 1180, bh = 2098;
+  const veil = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}"><rect width="100%" height="100%" fill="#fff8ef" fill-opacity="0.62"/></svg>`);
+  await sharp(frame).resize(bw, bh, { fit: 'cover' }).blur(28).composite([{ input: veil }]).png().toFile(out);
+}
+
 // Capa del artículo (píxeles originales) + sombra suave, recortada a lo visible.
 async function makeItemLayer({ cutoutPath, cut, itemW, zmax, zmin, focal, cx, cy, dxMax, shadow, out }) {
   const wmax = Math.round(itemW * zmax);
@@ -155,8 +164,10 @@ async function renderScene(scene, i, ctx, dur) {
   const mo = MOTION[scene.motion] || MOTION.still;
   const [z0, z1] = mo.z, zmax = Math.max(z0, z1), zmin = Math.min(z0, z1);
   const layerPath = path.join(dir, `s${i}_item.png`);
-  const lay = await makeItemLayer({ cutoutPath: ctx.cutoutPath, cut: ctx.cut, itemW: g.itemW, zmax, zmin, focal: g.focal, cx: g.cx, cy: g.cy, dxMax: Math.abs(mo.dx[0]), shadow: st.shadow, out: layerPath });
+  const lay = await makeItemLayer({ cutoutPath: ctx.cutoutPath, cut: ctx.cut, itemW: g.itemW, zmax, zmin, focal: g.focal, cx: g.cx, cy: g.cy, dxMax: Math.abs(mo.dx[0]), shadow: ctx.plate && scene.type === 'hero' ? 0.62 : st.shadow, out: layerPath });
   const texts = textLayers(scene, plan, st);
+  // Sobre el lugar generado, un velo claro arriba para que el título se lea.
+  if (ctx.plate && scene.type === 'hero') texts.unshift(`<defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8ef" stop-opacity="0.94"/><stop offset="0.78" stop-color="#fff8ef" stop-opacity="0.9"/><stop offset="1" stop-color="#fff8ef" stop-opacity="0"/></linearGradient></defs><rect x="0" y="0" width="${W}" height="700" fill="url(#v)"/>`);
   const textPaths = [];
   for (let k = 0; k < texts.length; k++) {
     const p = path.join(dir, `s${i}_t${k}.png`);
@@ -168,7 +179,11 @@ async function renderScene(scene, i, ctx, dur) {
   const S = `((${z0}+(${z1 - z0})*${P})/${zmax})`;
   const DX = `(${mo.dx[0]}+(${mo.dx[1] - mo.dx[0]})*${P})`;
   const still = (n) => `[${n}:v]loop=loop=-1:size=1:start=0,setpts=N/(${FPS}*TB),format=rgba`;
-  let fg = `${still(0)},crop=${W}:${H}:x='50+${i % 2 ? -1 : 1}*30*${P}':y='89+20*${P}',format=yuv420p[bg];` +
+  const live = ctx.plate && scene.type === 'hero'; // el lugar generado se ve nítido y en movimiento en la primera escena
+  const bgChain = live
+    ? `[0:v]fps=${FPS},scale=1180:2098:force_original_aspect_ratio=increase,crop=1180:2098,crop=${W}:${H}:x=50:y=89,format=yuv420p[bg];`
+    : `${still(0)},crop=${W}:${H}:x='50+${i % 2 ? -1 : 1}*30*${P}':y='89+20*${P}',format=yuv420p[bg];`;
+  let fg = bgChain +
     `${still(1)},scale=w='2*trunc(${lay.lw}*${S}/2)':h='2*trunc(${lay.lh}*${S}/2)':eval=frame:flags=bicubic[it];` +
     `[bg][it]overlay=x='${g.cx}+${DX}-${lay.fx.toFixed(1)}*${S}':y='${g.cy}-${lay.fy.toFixed(1)}*${S}':eval=frame[v0];`;
   textPaths.forEach((_, k) => {
@@ -177,18 +192,19 @@ async function renderScene(scene, i, ctx, dur) {
   });
   fg += `[v${textPaths.length}]format=yuv420p[out]`;
   const out = path.join(dir, `s${i}.mp4`);
-  await run(['-i', ctx.bgPath, '-i', layerPath, ...textPaths.flatMap((p) => ['-i', p]), '-filter_complex', fg, '-map', '[out]', '-t', D, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', out]);
+  await run([...(live ? ['-stream_loop', '-1', '-i', ctx.plate] : ['-i', ctx.bgPath]), '-i', layerPath, ...textPaths.flatMap((p) => ['-i', p]), '-filter_complex', fg, '-map', '[out]', '-t', D, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', out]);
   return out;
 }
 
-export async function render({ plan, analysis, cutoutInfo, workDir, outPath }) {
+export async function render({ plan, analysis, cutoutInfo, workDir, outPath, plate }) {
   const t0 = Date.now();
   await mkdir(workDir, { recursive: true });
   const st = STYLES[plan.background_style] || STYLES.warm_studio;
   const bgPath = path.join(workDir, 'bg.png');
-  await makeBackground(plan.background_style in STYLES ? plan.background_style : 'warm_studio', plan.accent_color, bgPath);
+  if (plate) await makePlateBackground(plate, bgPath); // mismo ambiente, suave, para las escenas con texto
+  else await makeBackground(plan.background_style in STYLES ? plan.background_style : 'warm_studio', plan.accent_color, bgPath);
   const meta = await sharp(cutoutInfo.path).metadata();
-  const ctx = { dir: workDir, plan, st, bgPath, cutoutPath: cutoutInfo.path, cut: cutoutInfo.bbox, src: cutoutInfo.source, nativeW: meta.width, regions: analysis.detail_regions };
+  const ctx = { dir: workDir, plan, st, bgPath, plate, cutoutPath: cutoutInfo.path, cut: cutoutInfo.bbox, src: cutoutInfo.source, nativeW: meta.width, regions: analysis.detail_regions };
   const scenes = plan.scenes;
   const durs = scenes.map((s, i) => s.duration + (i < scenes.length - 1 ? XF : 0));
   const files = await Promise.all(scenes.map((s, i) => renderScene(s, i, ctx, durs[i])));

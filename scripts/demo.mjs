@@ -20,7 +20,7 @@ if (a.seller_wishes?.length) console.log('PIDIÓ:', a.seller_wishes);
 
 let planOverride;
 if (process.argv.includes('--replay')) planOverride = JSON.parse(await readFile(path.join(workDir, 'result.json'), 'utf8')).plan;
-const r = await finish(state, { log, planOverride });
+const r = await finish(state, { log, planOverride, reusePlate: process.argv.includes('--replay') });
 console.log('\nDECISIONES DEL AGENTE:');
 r.plan.decisions.forEach((d) => console.log('  –', d));
 console.log('\nESCENAS:');

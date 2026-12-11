@@ -18,7 +18,8 @@ flowchart LR
   F1 --> D[Director<br/>escenas, lugar, textos<br/>y explica por qué]
   D --> H{Verificador<br/>de hechos<br/>¿cifras confirmadas?}
   H -- no: se regresa<br/>(un reintento) --> D
-  H -- sí --> R[Render<br/>píxeles reales + movimiento]
+  H -- sí --> S[Escenógrafo<br/>genera el lugar VACÍO<br/>nunca toca el artículo]
+  S --> R[Render<br/>píxeles reales + movimiento]
   R --> F2{Verificador<br/>de fidelidad<br/>mide proporción<br/>foto vs. video}
   F2 -- igual --> E([Video + publicación<br/>+ sugerencias])
   F2 -- cambió --> X([Se marca como<br/>no entregable])
@@ -30,6 +31,7 @@ flowchart LR
 | Analista | Qué se ve, qué dijo el vendedor, qué pidió y qué le conviene agregar (sugerencias, sin preguntas) | `src/agent.mjs` → `analyze` |
 | Director | Orden de escenas, acercamientos, lugar, textos con la voz del vendedor; explica sus decisiones | `src/agent.mjs` → `plan` |
 | Verificador de hechos | Rechaza cualquier cifra que el vendedor no dijo y regresa el plan al director | `src/agent.mjs` → `checkFacts` |
+| Escenógrafo | Genera con Veo el lugar que eligió el director, vacío; si falla, fondo liso | `src/pipeline.mjs` + `src/veo.mjs` |
 | Render | Recorta el artículo de la foto real y arma el video (FFmpeg) | `src/cutout.mjs`, `src/render.mjs` |
 | Verificador de fidelidad | Mide con números (no con opinión) que el artículo del video sea el de la foto | `src/fidelity.mjs` |
 
@@ -58,7 +60,7 @@ El vendedor y el precio del caso son ficticios.
 - `src/cutout.mjs` — recorte local
 - `src/render.mjs` — composición y video (sharp + FFmpeg)
 - `src/pipeline.mjs` — orquesta a los agentes y escribe la bitácora (`start` → `finish`; sin preguntas)
-- `src/veo.mjs` — Veo en Vertex (fondo generado; el artículo real se compone encima)
+- `src/veo.mjs` — escenógrafo: Veo genera solo el lugar; el artículo real se compone encima
 - `scripts/demo.mjs` — caso reproducible
 - `scripts/dictado-test.mjs` — prueba del dictado con audios con ruido
 - `scripts/veo-test.mjs`, `scripts/veo-bg-test.mjs` — pruebas de Veo con verificación de fidelidad

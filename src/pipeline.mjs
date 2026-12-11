@@ -1,18 +1,20 @@
 // Flujo completo: foto + lo que dijo el vendedor (texto o audio) → plan → MP4 + texto.
 // Cada etapa es un agente con un rol y deja una línea en la bitácora: qué hizo y por qué.
-//   oído → analista → director → verificador de hechos → render → verificador de fidelidad
-import { mkdir, writeFile } from 'node:fs/promises';
+//   oído → analista → director → verificador de hechos → escenógrafo → render → verificador de fidelidad
+import { mkdir, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import { analyze, plan as makePlan, checkFacts } from './agent.mjs';
 import { cutout } from './cutout.mjs';
 import { render } from './render.mjs';
 import { checkCutout, checkFrame } from './fidelity.mjs';
 import { transcribe } from './transcribe.mjs';
+import { animate } from './veo.mjs';
 
 export const AGENTES = {
   oido: 'Oído: convierte el audio del vendedor en texto, tal como lo dijo',
   analista: 'Analista: mira la foto y separa lo que SE VE de lo que el vendedor DIJO',
   director: 'Director: decide el video (orden, encuadres, lugar, textos) y lo explica',
+  escenografo: 'Escenógrafo: genera el lugar vacío donde se verá el artículo (nunca toca el artículo)',
   hechos: 'Verificador de hechos: rechaza cualquier cifra que el vendedor no confirmó',
   render: 'Render: arma el video con los píxeles reales del artículo',
   fidelidad: 'Verificador de fidelidad: mide que el artículo del video sea el de la foto',
@@ -50,7 +52,7 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
 }
 
 // Paso 2: dirigir, verificar, renderizar y volver a verificar. Al final el vendedor solo aprueba o pide un cambio.
-export async function finish(state, { log = () => {}, planOverride } = {}) {
+export async function finish(state, { log = () => {}, planOverride, reusePlate = false } = {}) {
   state.bitacora ||= [];
   const facts = [...state.analysis.seller_facts];
   log('Decidiendo cómo presentarlo…');
@@ -78,8 +80,29 @@ export async function finish(state, { log = () => {}, planOverride } = {}) {
     nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
   }
 
+  // Escenógrafo: el lugar que eligió el director, generado VACÍO. El artículo real se coloca encima en el render.
+  // Si falla o está apagado (PEV_SCENE=off), se usa el fondo liso.
+  let plate;
+  const sc = p.data.scene;
+  if (sc?.veo_prompt && process.env.PEV_SCENE !== 'off') {
+    const platePath = path.join(state.workDir, 'lugar.mp4');
+    const cached = reusePlate && (await access(platePath).then(() => true, () => false));
+    try {
+      log('Preparando el lugar…');
+      const v = cached ? { ms: 0 } : await animate({ tier: process.env.PEV_SCENE_TIER || 'lite', seconds: 4, outPath: platePath,
+        prompt: `${sc.veo_prompt} Locked-off static camera, no camera movement. The center of the surface is completely empty: no objects, no products, no text, no people, no hands.`,
+        negative: 'objects on the surface, any product or item, text, letters, watermark, people, hands, camera movement, zoom' });
+      plate = platePath;
+      state.trace.push({ label: 'escenógrafo', ms: v.ms, method: cached ? 'lugar reusado' : 'Veo (solo fondo)' });
+      nota(state, 'escenografo', `Preparé el lugar: ${sc.setting}${cached ? ' (reusado)' : ''}.`, 'El modelo de video solo hace el escenario vacío. El artículo no pasa por él, así que no lo puede cambiar.', { ms: v.ms });
+    } catch (e) {
+      state.trace.push({ label: 'escenógrafo', ms: 0, method: 'falló: fondo liso' });
+      nota(state, 'escenografo', 'No pude preparar el lugar; usé el fondo liso de respaldo.', `Motivo: ${e.message.slice(0, 120)}`, { ok: false });
+    }
+  }
+
   log('Armando tu video…');
-  const video = await render({ plan: p.data, analysis: state.analysis, cutoutInfo: state.cutout, workDir: path.join(state.workDir, 'render'), outPath: path.join(state.workDir, 'video.mp4') });
+  const video = await render({ plan: p.data, analysis: state.analysis, cutoutInfo: state.cutout, workDir: path.join(state.workDir, 'render'), outPath: path.join(state.workDir, 'video.mp4'), plate });
   state.trace.push({ label: 'render', ms: video.ms, method: 'sharp + ffmpeg', cost_usd: 0 });
   nota(state, 'render', `Video de ${video.duration.toFixed(1)} s, ${video.width}×${video.height}.`, 'El artículo no se redibuja: se recorta de la foto y se mueve la cámara, no el objeto.', { ms: video.ms });
 

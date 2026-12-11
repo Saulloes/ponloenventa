@@ -38,6 +38,6 @@ Definidos en `.claude/agents/` (formato nativo de Claude Code). Registro de cada
 
 ## Cómo correr
 - `npm install` y `npm run demo` → `out/raquetas/video.mp4`.
-- `node scripts/demo.mjs --reuse --replay` re-renderiza con el análisis y plan guardados (determinista).
+- `node scripts/demo.mjs --reuse --replay` re-renderiza con el análisis, plan y lugar guardados (determinista; si falta `lugar.mp4` vuelve a llamar a Veo).
 - Cerebro: Gemini en Vertex (créditos de Google). Llave leída de 1Password en tiempo de ejecución (`VERTEX_KEY_REF`). Alternativas: `PEV_LLM=claude-cli` o `anthropic`.
-- Video generativo: Veo 3.1 en Vertex (src/veo.mjs). Enfoque adoptado: Veo genera SOLO el fondo y el artículo real se compone encima (`scripts/veo-bg-test.mjs`, aún no integrado a `src/`). Si Veo llegara a tocar el artículo, se verifica contra la foto original (`scripts/veo-test.mjs`) y, si cambió, se usa el video base.
+- Video generativo: Veo 3.1 en Vertex (src/veo.mjs). Enfoque adoptado: Veo genera SOLO el fondo y el artículo real se compone encima (integrado al pipeline como «escenógrafo»; `PEV_SCENE=off` lo apaga y usa fondo liso). Si Veo llegara a tocar el artículo, se verifica contra la foto original (`scripts/veo-test.mjs`) y, si cambió, se usa el video base.
