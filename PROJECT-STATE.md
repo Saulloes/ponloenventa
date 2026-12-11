@@ -4,7 +4,7 @@ Entrega: sábado 12-dic-2026, 12:00 p. m. hora de Guadalajara (UTC−6), desde �
 Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Panel Deska opcional (+7 panel, +3 acciones MCP; debe verse en el video y el README debe decir cómo instalarlo).
 
 ## Hecho (10-dic)
-- Flujo mínimo de punta a punta en CLI: foto + texto → análisis (visión) → preguntas → plan creativo → guardia de hechos → recorte local → render FFmpeg → MP4 1080×1920 + texto de publicación.
+- Flujo mínimo de punta a punta en CLI: foto + texto → análisis (visión) → sugerencias (sin preguntas) → plan creativo → guardia de hechos → recorte local → render FFmpeg → MP4 1080×1920 + texto de publicación.
 - Caso raquetas reproducible: `npm run demo`. ~45–50 s en total con `claude -p` (análisis ~14 s, plan ~10–15 s, recorte ~5 s, render ~12–18 s). Costo de imagen: $0.
 
 ## Decisiones (10-dic, tarde)
@@ -12,14 +12,17 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - Enfoque: VIDEO para gente mayor que no usa herramientas de IA. Imagen sola no es el producto.
 - Modelos: cerebro Gemini en Vertex (créditos de Google; no hay créditos de Anthropic). Video generativo Veo 3.1.
   Prueba: base FFmpeg ($0) vs Veo 3.1 Lite vs Veo 3.1 Fast. Standard solo si Lite/Fast fallan en fidelidad.
-- Híbrido: Veo anima NUESTRA composición (píxeles reales); el agente verifica que el artículo no cambió; si cambió, usa la base.
+- Veo (actualizado 10-dic 19:05): genera SOLO el fondo; el artículo real se compone encima. Se descartó «Veo anima nuestra composición»: 4 de 4 clips deformaron el artículo.
 - Precios tentativos: videos base gratis; paquete 5 videos con toma premium $49 MXN; negocios $149–199 MXN/mes.
   Costos aprox.: base < $0.20 MXN; + Veo Lite 4 s ≈ $2–4 MXN; + Veo Fast 4 s ≈ $6–9 MXN.
 - Licencia AGPL aceptada (código abierto no preocupa: el valor es la distribución).
 - Fotos de velas: vendedora real, autorizó su uso (samples/velas/). Primera prueba: vela-3.
-- Llave Vertex nueva separada del bot de IA a Domicilio, nombre «Ponlo en venta», guardada en 1Password.
+- Llave Vertex propia del proyecto, nombre «Ponlo en venta», guardada en 1Password.
 
 ## Pendiente
+- **Score del juez (10-dic 19:06): 44/110.** Prioridades que marcó: (1) app web para celular con enlace público, (2) video demo ≤ 2 min + descripción, (3) panel Deska o hacer visible la verificación del agente. Reglas con fuente: `docs/deskathon-reglas.md`. Proceso con agents: `docs/proceso-ia.md`.
+- [ ] Confirmar con el organizador: «Mi equipo» sigue aceptando entregas (una página mostró «El Deskathon terminó»), y requisitos del panel/acciones.
+- Vendedora de prueba (10-dic): no hay página para ella; vaso «mocho» y flotando; fondo beige y sin música; texto tieso; explicaciones con jerga («warm_studio»).
 - [x] 1Password CLI: desde la sesión de Claude Code en la app de escritorio `op` sí lee la cuenta (10-dic, 18:08).
 - [x] Llave «Ponlo en venta» creada y en 1Password (restringida a Agent Platform API = antes Vertex AI API). Gemini y Veo responden (10-dic).
 - [ ] Budget de $20 en Billing (sin contar créditos), alertas 50/90/100%.
@@ -31,7 +34,10 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
     - nuestro Fast (2 intentos): NO PASA. Mejor luz y sin texto grande, pero también alarga el vaso (0.90 → 1.04–1.12).
     - directo Lite: conserva el artículo (0.90 → 0.88) pero es la misma foto con un zoom leve: mesa, silla y piso de fondo. No parece anuncio.
   - Aprendizajes: (1) el juez Gemini solo NO basta: dio 5/5 a un clip con el vaso deformado; la revisión numérica de proporción sí lo detectó. (2) Sobre fondo de estudio Veo «re-imagina» el artículo; con la foto completa lo respeta.
-- [ ] Siguiente prueba de Veo: que Veo genere SOLO el fondo/ambiente (luz, superficie, partículas) y componer encima el artículo real con nuestro movimiento. Fidelidad por construcción, sin depender del juez.
+- [x] Veo SOLO fondo (10-dic 19:05, `scripts/veo-bg-test.mjs`): Veo Lite genera el escenario vacío (mesa de madera + luces de otoño, 4 s, ~80 s de espera) y encima va la vela real con sombra y acercamiento nuestro (composición 4 s). Fidelidad por construcción: el artículo nunca pasa por el modelo. Se ve mucho más anuncio que el fondo beige. `out/vela-3/veo-bg/`.
+  - Falta para que no se vea «pegada»: base del vaso bien recortada, sombra de contacto más firme, igualar luz/color del artículo con la escena, y que el plan creativo escriba el prompt del fondo según lo que pidió el vendedor.
+- Investigación de herramientas similares (10-dic): `docs/investigacion-herramientas.md`. Adoptar: plantilla 0–2 s artículo + qué es / hechos / precio + CTA, legible sin sonido; verificación numérica en 3 cuadros; probar BiRefNet para la máscara.
+- [ ] Integrar el fondo generado al pipeline como escena hero (con el fondo de estudio como respaldo si Veo falla o tarda).
 - [ ] Arreglar en el video base: recorte del borde inferior del vaso (queda chueco), escena 2 repite casi el mismo encuadre que la 1.
 - [ ] `op` pide autorización en cada corrida y un prompt sin atender tumba la corrida (pasó una vez). Leer la llave una vez por sesión o reintentar.
 - [x] Cero preguntas (decisión de Saúl 10-dic): fuera `questions`; entran `seller_wishes` (lo que pidió) y `tips` (sugerencias tipo LinkedIn, sin porcentajes inventados).

@@ -1,0 +1,40 @@
+# Cómo usamos IA para construir «Ponlo en venta»
+
+Este proyecto se construye con un equipo de agents de Claude Code, no con un solo chat.
+
+- **Coordinador** (sesión principal): entiende lo que pide Saúl, reparte el trabajo, verifica e integra.
+- **Subagents** (`.claude/agents/`): cada uno con un papel y permisos acotados.
+- **Juez** (`deskathon-judge`): califica con la rúbrica pública del evento; sus 3 mejoras marcan la siguiente prioridad.
+- **Usuaria de prueba** (`vendedor-real`): una vendedora de 60 años que nunca ha usado IA revisa lo que recibe.
+- **Revisor** (`release-reviewer`): antes de cada push revisa secretos, calidad y estado.
+- **Saúl decide.** Los agents recomiendan.
+
+```mermaid
+flowchart TD
+  S[Saúl: decide] --> C[Coordinador]
+  C --> VP[video-pipeline<br/>foto → video, fidelidad]
+  C --> VR[vendedor-real<br/>usuaria de 60 años]
+  C --> J[deskathon-judge<br/>rúbrica del evento]
+  C --> PD[pitch-demo<br/>guion y presentación]
+  C --> RR[release-reviewer<br/>antes de cada push]
+  J -- 3 mejoras = siguiente prioridad --> C
+  VR -- 3 problemas más graves --> C
+  RR -- aprobado / bloqueado --> C
+  C -- resultado verificado --> S
+```
+
+## Score del juez
+
+| Fecha y hora | Score | Nota |
+|---|---|---|
+| 10-dic 19:06 | 44/110 | Score inicial. Punta a punta 15/30 · agentes 14/25 · consumidor 5/20 · originalidad 9/15 · video y descripción 1/10 · extra Deska 0/10. Los pesos tienen fuente; el reparto dentro de cada criterio es provisional (la escala interna no es pública). |
+
+## Registro de delegaciones
+
+| Fecha y hora (GDL) | Agente | Tarea | Resultado | Decisión |
+|---|---|---|---|---|
+| 10-dic 19:03 | vendedor-real | Revisar lo que recibe la vendedora de la vela 3 (video base, texto, sugerencias) | 3 problemas: (1) no hay página ni botón, solo terminal; (2) el vaso sale «mocho» y flotando, el sello casi no se ve; (3) pidió otoño/navidad y salió fondo beige, sin música, texto tieso y explicaciones con jerga | Prioridad: fondo con ambiente + vaso bien asentado (prueba Veo solo-fondo), y app web para celular. Quitar jerga de `decisions`. |
+| 10-dic 19:05 | coordinador (papel de video-pipeline) | Probar Veo solo para el fondo y componer la vela real encima | Funciona: escena de otoño, artículo intacto por construcción. Aún se ve algo «pegada» (base del vaso, sombra, luz) | Adoptar este enfoque para la escena principal; pulir recorte y sombra. Abandonar «Veo anima el artículo» (4 de 4 clips lo deformaron). |
+| 10-dic 19:06 | deskathon-judge | Juntar reglas públicas del evento (`docs/deskathon-reglas.md`) y dar score inicial | 44/110. Mejoras: (1) app web para celular con enlace público; (2) video demo ≤ 2 min y descripción; (3) panel Deska con acciones o, si no da tiempo, meter la verificación de fidelidad al pipeline y arreglar el borde del vaso | Siguiente prioridad: app web para celular. En paralelo, arreglar el video (borde del vaso, fondo con ambiente). Confirmar con Saúl que «Mi equipo» sigue aceptando entregas y los requisitos del panel. |
+| 10-dic 19:08 | investigador (general) | Estudiar herramientas que ya hacen foto/link → video anuncio y cómo conservan el producto (`docs/investigacion-herramientas.md`) | Coincide con nuestra prueba: nadie logra fidelidad pidiéndosela al modelo; se genera solo el entorno y se compone el producto encima. Datos con fuente: producto en los primeros 2 s y diseño para verse sin sonido. La herramienta «Flow…» no quedó identificada | Adoptar: Veo solo-fondo, plantilla 0–2 s artículo / hechos / precio + CTA, verificación numérica en 3 cuadros, mejor máscara (BiRefNet) |
+| 10-dic 19:12 | release-reviewer | Revisar cambios antes del push | APROBADO con 8 observaciones (documentos que contradecían el código, registro incompleto, mención de otro negocio) | Se corrigieron 7 antes del push. Pendiente: verificar a mano cifras y enlaces de la investigación antes de citarlos en el pitch. |

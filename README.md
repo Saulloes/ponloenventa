@@ -34,6 +34,10 @@ El vendedor y el precio del caso son ficticios.
 - `src/cutout.mjs` — recorte local
 - `src/render.mjs` — composición y video (sharp + FFmpeg)
 - `src/pipeline.mjs` — flujo en dos pasos (`start` → sugerencias → `finish`; sin preguntas)
+- `src/veo.mjs` — Veo en Vertex (fondo generado; el artículo real se compone encima)
 - `scripts/demo.mjs` — caso reproducible
+- `scripts/veo-test.mjs`, `scripts/veo-bg-test.mjs` — pruebas de Veo con verificación de fidelidad
+- `.claude/agents/` y `docs/proceso-ia.md` — cómo usamos agents de IA para construir esto (juez, usuaria de prueba, revisor)
+- `docs/deskathon-reglas.md`, `docs/investigacion-herramientas.md` — reglas del evento y estudio de herramientas similares
 
 `samples/velas/`: fotos reales de una vendedora de velas, usadas con su autorización.

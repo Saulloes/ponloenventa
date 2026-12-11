@@ -22,8 +22,20 @@ Marketplace/WhatsApp, más el texto de la publicación.
   («Sí, me gusta» / «Cambiar algo»). Lo que falta no se inventa: se omite y se sugiere como mejora (`tips`, sin estadísticas inventadas).
 - Estado vivo: PROJECT-STATE.md (único archivo de estado).
 
+## Cómo trabajan los agents
+Definidos en `.claude/agents/` (formato nativo de Claude Code). Registro de cada delegación: `docs/proceso-ia.md`.
+- **Coordinador**: la sesión principal. Delega al subagent que corresponde sin esperar a que Saúl lo pida, revisa el resultado
+  (un reporte no es prueba: se verifica) y lo integra.
+- **deskathon-judge**: después de cada avance importante. Sus 3 mejoras son la siguiente prioridad. Reglas del evento en `docs/deskathon-reglas.md`.
+- **vendedor-real**: antes de cambios de UX y cada vez que cambie el video que recibe el usuario.
+- **video-pipeline**: experimentos y arreglos de foto → video. Siempre verifica fidelidad contra la foto original; si cambió, video base.
+- **pitch-demo**: guion del demo y presentación, solo con lo que existe.
+- **release-reviewer**: antes de cada push. Reporta; no corrige.
+- Las decisiones las toma Saúl; los subagents recomiendan.
+- Cada delegación agrega una línea a `docs/proceso-ia.md` (fecha y hora, agente, tarea, resultado, decisión) y la evolución del score del juez.
+
 ## Cómo correr
 - `npm install` y `npm run demo` → `out/raquetas/video.mp4`.
 - `node scripts/demo.mjs --reuse --replay` re-renderiza con el análisis y plan guardados (determinista).
 - Cerebro: Gemini en Vertex (créditos de Google). Llave leída de 1Password en tiempo de ejecución (`VERTEX_KEY_REF`). Alternativas: `PEV_LLM=claude-cli` o `anthropic`.
-- Video generativo: Veo 3.1 en Vertex (src/veo.mjs). Solo anima nuestra composición; el agente verifica que el artículo no cambie.
+- Video generativo: Veo 3.1 en Vertex (src/veo.mjs). Enfoque adoptado: Veo genera SOLO el fondo y el artículo real se compone encima (`scripts/veo-bg-test.mjs`, aún no integrado a `src/`). Si Veo llegara a tocar el artículo, se verifica contra la foto original (`scripts/veo-test.mjs`) y, si cambió, se usa el video base.
