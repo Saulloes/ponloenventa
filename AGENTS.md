@@ -24,8 +24,16 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - El repo es público y lo revisan developers: nada de llaves, IDs de proyectos de otros negocios,
   correos personales ni datos de clientes. Config local en `.env` (ignorado); ejemplo en `.env.example`.
 - Secretos: solo 1Password / variables del proveedor. Nunca en archivos, logs ni commits.
-- Fidelidad: los píxeles del artículo salen de la foto real (recorte + composición).
-  Ningún modelo generativo redibuja el artículo. Fondo, luz, encuadre y movimiento sí se pueden mejorar.
+- Fidelidad (regla cambiada por Saúl el 10-dic noche): el anuncio muestra EL artículo del vendedor, no uno parecido.
+  Un modelo de imagen puede rehacer la foto casera como foto de estudio (fondo, luz, encuadre) solo si el verificador
+  confirma contra la foto original que es el mismo artículo. Si no pasa, se usa el respaldo: recorte + composición con los píxeles reales.
+  Un avatar no sostiene ni manipula el artículo mientras eso lo deforme.
+- Honestidad del avatar: el personaje es ficticio y no se hace pasar por el vendedor, por quien hizo el producto ni por un cliente,
+  salvo que el vendedor lo pida de forma explícita. Por defecto presenta («mira esta vela…»), no afirma («yo la hice», «yo la compré»).
+- Escala: nada se da por bueno por un solo video. Cada cambio del pipeline se prueba en lote con casos variados (productos, fotos malas,
+  servicios, encargos raros) y se reporta cuántos pasan, tiempo y costo por video.
+- Nube: el producto no depende de la Mac de Saúl. Todo lo que corre en producción debe funcionar en un servidor Linux con la llave en
+  variable de entorno (`VERTEX_API_KEY`); `op` es solo para desarrollo local.
 - Datos: el video y la publicación usan solo hechos confirmados por el vendedor.
   `checkFacts` rechaza cualquier cifra que no esté en los hechos.
 - El vendedor aporta hechos; el agente toma las decisiones creativas y las explica (`decisions`).

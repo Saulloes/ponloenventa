@@ -72,9 +72,16 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Veo anima esa imagen de estudio (4 s, 50 s de espera): la vela se mantiene rígida y consistente entre cuadros. Mucho mejor que cuando Veo animaba nuestra composición.
 - Avatar sosteniendo la vela + voz (8 s, 58 s): se ve creíble, pero el vaso CAMBIÓ (más alto y recto que el real). No pasa fidelidad.
 - Solo revisión visual del coordinador: falta medirlo (proporción + comparación de detalles) antes de adoptarlo.
-- DECISIÓN PENDIENTE DE SAÚL: cambiar la regla a «el modelo puede rehacer la foto como foto de estudio SI el verificador confirma que es el mismo artículo; si no, se usa la composición con píxeles reales».
+- DECIDIDO por Saúl (21:40): se cambia la regla (ver AGENTS.md) a «el modelo puede rehacer la foto como foto de estudio SI el verificador confirma que es el mismo artículo; si no, se usa la composición con píxeles reales».
 - Personajes: únicos por cliente (decisión de Saúl). El molde solo fija estructura (encuadre, formalidad, lugar).
 - Gasto real: no se pudo leer Billing desde esta sesión (sin `gcloud`; Chrome no conectado).
+
+## Siguiente (10-dic 21:45, acordado con Saúl)
+1. **Lote de pruebas** (`scripts/eval.mjs`, por hacer): 8–10 casos variados en `samples/` (productos distintos, foto mala, servicio sin foto, encargo con dos precios) → tabla de cuántos pasan, tiempo y costo. Es la forma de no enfrascarnos en un video.
+2. **Verificador de «mismo artículo»** para la imagen de estudio (proporción + comparación de detalles con Gemini + reintento) y entonces integrar la imagen de estudio al pipeline, con la composición como respaldo.
+3. **Nube**: hoy todo corre en la Mac de Saúl (se estaba probando el cerebro). Revisión de portabilidad: fuentes y ffmpeg vienen en `node_modules`; la llave ya acepta `VERTEX_API_KEY`; lo único local es `op`. Riesgos sin probar: memoria del recorte local en un contenedor chico y trabajos de 70 s o más (hace falta cola + consulta de estado, no una función corta). Plan: servidor en Railway (CLI ya instalado y con sesión) + almacenamiento de los videos. No hay Docker en esta Mac: la prueba real es desplegar.
+4. Diseño de la plantilla de texto (a Saúl no le convence; el UGC se ve más profesional).
+- Gasto de hoy, ESTIMADO por conteo de llamadas (no leído de Billing): ~36 s de Veo Fast (24 con voz), ~24 s de Veo Lite, 6 imágenes y decenas de llamadas de texto → orden de US$6–10. Precios de Veo de fuente secundaria.
 
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
