@@ -42,7 +42,7 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
     'Solo lo que el vendedor dijo cuenta como dato de venta; lo que solo se ve sirve para encuadrar.', { ms: a.meta.ms });
   // Primera revisión de fidelidad: ¿el recorte del artículo salió completo?
   state.cutout_check = checkCutout(cut);
-  nota(state, 'fidelidad', state.cutout_check.ok ? `Recorte completo: el artículo ocupa ${Math.round(cut.coverage * 100)}% de la foto y no toca los bordes.` : `Recorte con problema: ${state.cutout_check.problems.join('; ')}.`,
+  nota(state, 'fidelidad', state.cutout_check.ok ? `El artículo cabe entero en la foto (ocupa ${Math.round(cut.coverage * 100)}% y no toca los bordes). Todavía no reviso si el contorno del recorte quedó parejo.` : `Recorte con problema: ${state.cutout_check.problems.join('; ')}.`,
     'Los píxeles del artículo se copian de la foto; si la foto lo corta, el video también.', { ok: state.cutout_check.ok });
   if (!state.cutout_check.ok) state.analysis.tips = [...(state.analysis.tips || []), { tip: 'Toma la foto con el artículo completo y un poco de espacio alrededor', why: 'Así el video lo puede mostrar entero.' }].slice(0, 3);
   await writeFile(path.join(workDir, 'analysis.json'), JSON.stringify(state, null, 2));
@@ -71,6 +71,13 @@ export async function finish(state, { log = () => {}, planOverride } = {}) {
   nota(state, 'hechos', problems.length ? `Quedaron cifras sin confirmar: ${problems.map((x) => x.number).join(', ')}.` : `Todas las cifras del video y de la publicación están en lo que dijo el vendedor${rechazos ? ' (después de 1 corrección)' : ''}.`,
     'Regla: ningún número sale si el vendedor no lo dijo.', { ok: problems.length === 0 });
 
+  // El precio que dio el vendedor nunca debe faltar en la publicación (una vez el director lo omitió).
+  const precio = (p.data.price_label || '').match(/\d[\d,.]*/)?.[0];
+  if (precio && !p.data.listing.marketplace_description.includes(precio.replace(/[.,]$/, ''))) {
+    p.data.listing.marketplace_description = p.data.listing.marketplace_description.trim() + ` Precio: ${p.data.price_label}.`;
+    nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
+  }
+
   log('Armando tu video…');
   const video = await render({ plan: p.data, analysis: state.analysis, cutoutInfo: state.cutout, workDir: path.join(state.workDir, 'render'), outPath: path.join(state.workDir, 'video.mp4') });
   state.trace.push({ label: 'render', ms: video.ms, method: 'sharp + ffmpeg', cost_usd: 0 });
@@ -87,7 +94,10 @@ export async function finish(state, { log = () => {}, planOverride } = {}) {
   nota(state, 'fidelidad', fidelity.error ? `No pude medir: ${fidelity.error}` : `Proporción del artículo: foto ${fidelity.ref_ratio} → video ${fidelity.video_ratio} (${fidelity.change_pct > 0 ? '+' : ''}${fidelity.change_pct}%). ${fidelity.ok ? 'Es el mismo artículo.' : 'CAMBIÓ: este video no se entrega así.'}`,
     `Medición, no opinión: tolerancia ±${fidelity.tolerance_pct ?? 8}%. Un modelo de video ya nos alargó un vaso 22% y el juez visual no lo vio.`, { ok: fidelity.ok, ms: fidelity.ms });
 
-  const result = { facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
+  // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
+  const entregable = problems.length === 0 && fidelity.ok === true;
+  if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
+  const result = { entregable, facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
   await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
   await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
   await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n`);

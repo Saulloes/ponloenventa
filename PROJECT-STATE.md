@@ -30,6 +30,7 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - [x] Voz del vendedor: la publicación conserva sus palabras («calabacitas y hojitas», «huele bien rico») y las decisiones se explican sin jerga.
 - [x] Agentes con rol a la vista (10-dic): oído → analista → director → verificador de hechos → render → verificador de fidelidad. Cada uno escribe en `out/<caso>/bitacora.md` qué hizo y por qué. Diagrama en README.
 - [x] Verificador de fidelidad dentro del pipeline (`src/fidelity.mjs`): (1) ¿el recorte salió completo?; (2) mide la proporción del artículo en el video terminado contra la foto (tolerancia ±8%). Vela 3: 0.905 → 0.900 (pasa). Prueba negativa con video estirado 20%: lo detecta (+19.2%). Tarda ~3–4 s, $0.
+  - Si un verificador falla, el resultado se marca `entregable: false` (el archivo queda solo para diagnóstico). El precio dicho por el vendedor se garantiza en la publicación.
   - Límite: mide proporción, no detecta todavía un borde mal recortado (la base «mocha» del vaso) ni cambios de color o texto inventado.
 - [x] Dictado (`src/transcribe.mjs`, `scripts/dictado-test.mjs`): Gemini 4 Hydrogen con audio directo, «pensar poco». 3 audios de 7–10 s con ruido y frases cortadas: 3 de 3 correctos, cifras en número. **Tiempo 4.7–10.8 s; costo US$0.002–0.004 por audio** (≈ 4–7 centavos MXN; precio público US$1.50/7.50 por millón de tokens).
   - Los audios son voces sintéticas del sistema con ruido agregado, NO voz real. Falta probar con 2+ notas de voz reales de Saúl: `node --env-file=.env scripts/dictado-test.mjs nota1.m4a nota2.m4a`.
@@ -41,7 +42,9 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
-- **Score del juez (10-dic 19:06): 44/110.** Prioridades que marcó: (1) app web para celular con enlace público, (2) video demo ≤ 2 min + descripción, (3) panel Deska o hacer visible la verificación del agente. Reglas con fuente: `docs/deskathon-reglas.md`. Proceso con agents: `docs/proceso-ia.md`.
+- **Score del juez: 44/110 (19:06) → 49/110 (20:55).** Subió por agentes con rol, bitácora y verificación numérica. Lo que el juez NO contó y hay que cerrar: el render no usa el lugar que elige el director; Veo solo-fondo es script suelto; no hay caso con audio; `out/` no se versiona (el jurado no ve bitácora ni video: versionar un ejemplo).
+- Vendedora (20:52): video beige y mudo; vaso flotando con base mordida; bitácora con jerga; si dicta dos precios («400 o lo menos 350»), ¿cuál se publica?
+- Primera calificación: Prioridades que marcó: (1) app web para celular con enlace público, (2) video demo ≤ 2 min + descripción, (3) panel Deska o hacer visible la verificación del agente. Reglas con fuente: `docs/deskathon-reglas.md`. Proceso con agents: `docs/proceso-ia.md`.
 - [x] «Mi equipo» sigue aceptando entregas (confirmado por Saúl 10-dic). Requisitos del panel ya tienen fuente en `docs/deskathon-reglas.md`.
 - [ ] Preguntar en el canal de dudas del evento: ¿valen +7 y +3 con dos paneles? ¿basta «Load a folder» o hay que publicar el panel?
 - Vendedora de prueba (10-dic): no hay página para ella; vaso «mocho» y flotando; fondo beige y sin música; texto tieso; explicaciones con jerga («warm_studio»).

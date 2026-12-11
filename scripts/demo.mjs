@@ -29,4 +29,5 @@ console.log('\nBITÁCORA DE AGENTES:');
 r.bitacora.forEach((b) => console.log(`  [${b.rol.split(':')[0]}]${b.ok === false ? ' ⚠' : ''} ${b.hizo}`));
 console.log(`\nFACT-CHECK: ${r.fact_check.ok ? 'OK' : JSON.stringify(r.fact_check.problems)}`);
 console.log('TIEMPOS:', r.trace.map((t) => `${t.label} ${(t.ms / 1000).toFixed(1)}s`).join(' · '));
-console.log(`\nVIDEO: ${r.video.path} (${r.video.duration}s)`);
+console.log(r.entregable ? `\nVIDEO: ${r.video.path} (${r.video.duration.toFixed(1)}s)` : `\nNO SE ENTREGA: el video no pasó la revisión (queda en ${r.video.path} solo para diagnóstico).`);
+if (!r.entregable) process.exitCode = 2;

@@ -17,11 +17,11 @@ flowchart LR
   A --> F1{Verificador<br/>de fidelidad<br/>¿recorte completo?}
   F1 --> D[Director<br/>escenas, lugar, textos<br/>y explica por qué]
   D --> H{Verificador<br/>de hechos<br/>¿cifras confirmadas?}
-  H -- no: se regresa --> D
+  H -- no: se regresa<br/>(un reintento) --> D
   H -- sí --> R[Render<br/>píxeles reales + movimiento]
   R --> F2{Verificador<br/>de fidelidad<br/>mide proporción<br/>foto vs. video}
   F2 -- igual --> E([Video + publicación<br/>+ sugerencias])
-  F2 -- cambió --> X([No se entrega así])
+  F2 -- cambió --> X([Se marca como<br/>no entregable])
 ```
 
 | Agente | Qué decide | Código |

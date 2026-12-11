@@ -172,7 +172,7 @@ VOZ:
 - Los textos suenan a la persona que vende, no a una tienda. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
 - Nada de frases vacías ("¡increíble oportunidad!") ni tono de catálogo ("tengo disponible", "elaborada con").
 - Sin emojis en el video; con moderación en la publicación.
-- Marketplace: título claro (qué es + lo que lo distingue), descripción breve con los hechos, honesta, que cierre invitando a escribir. WhatsApp: como lo mandaría ella a sus clientas.
+- Marketplace: título claro (qué es + lo que lo distingue), descripción breve con los hechos, SIEMPRE con el precio si el vendedor lo dio, honesta, que cierre invitando a escribir. WhatsApp: como lo mandaría ella a sus clientas.
 
 DETALLES TÉCNICOS:
 - En hero, headline y precio ya se muestran: subtitle aporta algo distinto, sin repetir el precio. En cta no repitas el precio en title.

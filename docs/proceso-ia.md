@@ -28,6 +28,7 @@ flowchart TD
 | Fecha y hora | Score | Nota |
 |---|---|---|
 | 10-dic 19:06 | 44/110 | Score inicial. Punta a punta 15/30 · agentes 14/25 · consumidor 5/20 · originalidad 9/15 · video y descripción 1/10 · extra Deska 0/10. Los pesos tienen fuente; el reparto dentro de cada criterio es provisional (la escala interna no es pública). |
+| 10-dic 20:55 | 49/110 | +5. Punta a punta 16 (+1) · agentes 17 (+3) · consumidor 5 · originalidad 10 (+1) · video y descripción 1 · Deska 0. No dio puntos por: lugar decidido por el director (el render aún no lo usa), Veo solo-fondo (script suelto), dictado (sin caso con audio), ni documentación del proceso. |
 
 ## Registro de delegaciones
 
@@ -45,3 +46,5 @@ flowchart TD
 | 10-dic 20:10 | release-reviewer | Revisar cambios del cerebro antes del push | APROBADO con 3 observaciones menores de documentación | Corregidas antes del push |
 | 10-dic 20:25 | investigador (general) | ¿Gemini Transcribe 1 está en Vertex? Precios de audio | Sí está (regiones us/eu). Gemini 4 Hydrogen: US$1.50 entrada / 7.50 salida por millón, 25 tokens por segundo de audio. Precio de Transcribe 1 en Vertex sin fuente | Compararlo en una muestra y no bloquear el avance |
 | 10-dic 20:45 | coordinador | Agentes con rol y bitácora; verificador de fidelidad en el pipeline; dictado | Bitácora por corrida; fidelidad mide proporción (pasa en la vela, detecta un video estirado 20%); dictado 3/3 correcto en 5–11 s por ~US$0.003 | Gemini 4 Hydrogen para dictado. Probar con voz real antes de darlo por bueno |
+| 10-dic 20:52 | vendedor-real | Revisar video, texto, bitácora, prueba de otoño y dictado | Mejoró: texto con su voz, dictado. Sigue: video beige y mudo; vaso flotando con base mordida (y la bitácora decía «recorte completo»); bitácora con jerga; a Marketplace le faltaba el precio; con dos precios dictados, ¿cuál se publica? | Corregido ya: precio garantizado en la publicación y bitácora honesta sobre el recorte. Pendiente: fondo de otoño en el render, sombra/base, bitácora en lenguaje de vendedora, confirmar precio cuando haya dos |
+| 10-dic 20:55 | deskathon-judge | Segunda calificación | 49/110. Señaló que el verificador de fidelidad no bloqueaba la entrega y que `plan.scene` no llega al video | Corregido ya: si un verificador falla, el video no se entrega. Siguiente del cerebro: integrar el fondo generado al render y un caso con audio |
