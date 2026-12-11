@@ -31,6 +31,7 @@ flowchart TD
 | 10-dic 20:55 | 49/110 | +5. Punta a punta 16 (+1) · agentes 17 (+3) · consumidor 5 · originalidad 10 (+1) · video y descripción 1 · Deska 0. No dio puntos por: lugar decidido por el director (el render aún no lo usa), Veo solo-fondo (script suelto), dictado (sin caso con audio), ni documentación del proceso. |
 
 ## Registro de delegaciones
+El orden de las filas es el orden real del trabajo. Las horas anteriores a las 20:16 del 10-dic se anotaron a mano y pueden estar desfasadas (algunas quedaron adelantadas); desde esa fila se toman del reloj.
 
 | Fecha y hora (GDL) | Agente | Tarea | Resultado | Decisión |
 |---|---|---|---|---|
@@ -49,3 +50,5 @@ flowchart TD
 | 10-dic 20:52 | vendedor-real | Revisar video, texto, bitácora, prueba de otoño y dictado | Mejoró: texto con su voz, dictado. Sigue: video beige y mudo; vaso flotando con base mordida (y la bitácora decía «recorte completo»); bitácora con jerga; a Marketplace le faltaba el precio; con dos precios dictados, ¿cuál se publica? | Corregido ya: precio garantizado en la publicación y bitácora honesta sobre el recorte. Pendiente: fondo de otoño en el render, sombra/base, bitácora en lenguaje de vendedora, confirmar precio cuando haya dos |
 | 10-dic 20:55 | deskathon-judge | Segunda calificación | 49/110. Señaló que el verificador de fidelidad no bloqueaba la entrega y que `plan.scene` no llega al video | Corregido ya: si un verificador falla, el video no se entrega. Siguiente del cerebro: integrar el fondo generado al render y un caso con audio |
 | 10-dic 21:20 | coordinador (papel de video-pipeline) | Integrar el lugar generado al video (mejora 3 del juez, problema 1 de la vendedora) | Agente «escenógrafo» en el pipeline; el video de la vela ya sale en mesa de madera con luces de otoño; fidelidad pasa | Siguiente: base del vaso y sonido. Volver a correr juez y vendedora con este video |
+| 10-dic 20:16 | coordinador | Dictado con 4 notas de voz reales de Saúl | 4 de 4 correctas; 5–26 s y US$0.002–0.005 por nota | La voz queda como extra; la entrada principal es chat con opciones (decisión de Saúl) |
+| 10-dic 20:30 | investigador (general) | Anuncios con mejor rendimiento, formatos, sonido y UGC con avatar (`docs/investigacion-anuncios.md`) | Fuente con gasto real: Motion (oferta primero y demostración entre los formatos con más aciertos). Música de Meta no se puede incrustar en nuestro MP4. UGC más barato: personajes ya hechos + lip-sync, ~US$0.20–0.70 por clip de 12 s. Nadie elige la plantilla por el usuario | Propuesta a Saúl: 3 plantillas (oferta directa, demostración, presentador con avatar para servicios). Sin decidir |

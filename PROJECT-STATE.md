@@ -40,6 +40,13 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - [ ] `camera_angle` salió «slightly_above» y la foto está a ~45°: el plan no ve la foto, solo la descripción. Pasarle la imagen o que el análisis reporte el ángulo.
 - Panel Deska (reglas nuevas): un panel con permiso `agent` (acciones, +3) no puede declarar `network`, y el nuestro necesita red para el backend. Ir por el +7 del panel; el +3 solo con un segundo panel y previa pregunta en el canal de dudas.
 
+## Visión y decisiones recientes (ver «Visión del producto» en AGENTS.md)
+- [x] Dictado con voz REAL de Saúl (10-dic 20:16): 4 notas de 8–33 s grabadas en la Mac, 4 de 4 bien transcritas, incluida una corrección a media frase («rodada 26, no, perdón, 29») y dos precios («400 o lo menos 350»). **Tiempo 4.9–26.3 s; costo US$0.002–0.005 por nota.** Las notas quedan solo en local (`out/dictado/mios/`, no se suben).
+  - Es lento para sentirse inmediato (hasta 26 s en la nota de 33 s). Opciones: transcripción en vivo (`gemini-transcribe-live-1`) o dictado del propio teléfono. Como la voz es un extra, no es prioridad.
+- [ ] Probar el cerebro con esos encargos reales: que el analista se quede con «29» y no «26», y decidir qué hace con dos precios. Falta la foto de la Mac para correr la nota libre de punta a punta.
+- [x] Investigación (10-dic 20:30): `docs/investigacion-anuncios.md`. Propone 3 plantillas: oferta directa (lo que ya hacemos), demostración/antes-después, y presentador con avatar para servicios. UGC estimado US$0.20–0.70 por clip de 12 s con personajes ya hechos + lip-sync (precios publicados, sin probar). Cifras sin verificar a mano. Decisión de Saúl pendiente.
+- Ideas SIN decidir: sonido (sugerir música de la red social), tipos de anuncio (3 formatos), UGC con avatares ya hechos, servicios sin foto.
+
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
 - **Score del juez: 44/110 (19:06) → 49/110 (20:55).** Subió por agentes con rol, bitácora y verificación numérica. Lo que el juez NO contó y hay que cerrar: el render no usa el lugar que elige el director; Veo solo-fondo es script suelto; no hay caso con audio; `out/` no se versiona (el jurado no ve bitácora ni video: versionar un ejemplo).

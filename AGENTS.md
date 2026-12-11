@@ -4,6 +4,15 @@ Producto: una persona común sube una foto de algo que quiere vender, cuenta qu�
 estado y precio, y un agente le entrega un video vertical corto listo para
 Marketplace/WhatsApp, más el texto de la publicación.
 
+## Visión del producto (decisiones de Saúl, 10-dic)
+- La entrada principal es un CHAT con ayudas (opciones múltiples, sugerencias). La voz (nota de voz / dictado) es un extra, no la única forma ni la principal.
+- El vendedor le EXPLICA un encargo al creador de contenido («vendo esto, cuesta tanto, quiero que el video haga esto»). El agente es el creador, no el comprador.
+- Gancho: no hacemos «el video más bonito» ni solo lo que el cliente pide, sino el que RINDE: plantillas basadas en los anuncios con mejor desempeño real. Lo que el cliente no sabe que quiere, pero necesita.
+- No solo productos físicos: también servicios (abogado, consultoría), donde puede no haber foto de producto.
+- Varios tipos de anuncio (meta: 3 formatos populares con variaciones). UGC con avatar interesa, pero con avatares ya hechos (no generar desde cero: es caro). Sin decidir aún cuáles ni cuándo.
+- Sonido: sin decidir. Idea: entregar el video y sugerir qué música ponerle en la red social.
+- Para la entrega del Deskathon manda lo que ya funciona de punta a punta; lo demás es ruta.
+
 ## Reglas del proyecto
 - Repo PÚBLICO del concurso: solo código escrito durante el evento (10–12 dic 2026)
   y material de prueba autorizado o ficticio. Nada de otros proyectos ni datos de clientes.
