@@ -454,7 +454,7 @@ async function pedirCambio() {
   if (!texto) return ($('resultado-nota').textContent = 'Escribe qué quieres cambiar.')
   $('cambio-enviar').disabled = true
   try {
-    const res = await pedir(`/api/jobs/${encodeURIComponent(estado.jobId)}/cambio`, { metodo: 'POST', cuerpo: { texto }, ms: 60000 })
+    const res = await pedir(`/api/jobs/${encodeURIComponent(estado.jobId)}/cambio`, { metodo: 'POST', cuerpo: { texto, ...($('codigo').value.trim() ? { codigo: $('codigo').value.trim() } : {}) }, ms: 60000 })
     $('video').removeAttribute('src')
     $('video').load()
     seguir(String((res && res.id) || estado.jobId))

@@ -337,7 +337,7 @@
     const btn = ev.submitter || $('f-cambio').querySelector('button[type=submit]');
     btn.disabled = true;
     try {
-      await api(`/api/jobs/${estado.jobId}/cambio`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto }) });
+      await api(`/api/jobs/${estado.jobId}/cambio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(store.get(LS.codigo) ? { 'X-Access-Code': store.get(LS.codigo) } : {}) }, body: JSON.stringify({ texto }) });
       $('video').pause();
       $('txt-cambio').textContent = 'Cámbiale esto: ' + texto; show($('r-cambio'));
       seguir(estado.jobId);

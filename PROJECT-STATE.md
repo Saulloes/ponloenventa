@@ -93,7 +93,7 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Dev: la llave vive en memoria de `scripts/dev-key-agent.mjs` (una huella); ese proceso solo acepta el host global de Vertex, por eso `.env` local lleva `PEV_VEO_LOC=global`.
 
 ## 11-dic mediodía (Saúl de regreso)
-- [x] Código de acceso activo en producción (`PEV_ACCESS_CODE`, solo en variables de Railway; `/api/health` → `requiere_codigo: true`). A los jueces se les da el código en la entrega.
+- [x] Código de acceso activo en producción (`PEV_ACCESS_CODE`, solo en variables de Railway; `/api/health` → `requiere_codigo: true`). El código va en la descripción del formulario de entrega, para el jurado (guardado en 1Password). Crear video y «Cambiar algo» lo exigen en el servidor, no solo la pantalla; tope diario 25.
 - [x] Dominio propio `ponloenventa.com` y `www.ponloenventa.com` registrados en Railway y con DNS en Namecheap. Pendiente: certificado HTTPS en emisión y quitar en Namecheap la «URL Redirect» de estacionamiento del dominio raíz (solo se puede desde su panel).
 - [x] Falla que vio Saúl en su prueba (vela navideña, 262 s): el anuncio decía «Hago envíos» sin que él lo dijera. El verificador de afirmaciones ahora también revisa compromisos (envíos, entrega, zona, pago, garantía, ofertas). Lote de solo texto `texto-envios`: 10 de 10, lo dicho se conserva («entrego en el centro», «acepto ofertas»). No se pudo reproducir el caso exacto porque el servidor no guarda el texto del vendedor.
 - [ ] Cobro (Stripe): idea de Saúl; no entra antes de la entrega. Ver recomendación en la conversación del 11-dic.

@@ -37,7 +37,7 @@ Las horas son del reloj de la máquina.
 ## Decisiones que quedan para Saúl
 - Plantilla de presentador para servicios (avatar): ¿se retoma? Hoy un encargo sin foto no se atiende.
 - Código de acceso en el panel de Deska: sus docs dicen que un panel no debe pedir llaves ni contraseñas; podría objetarse en revisión del Marketplace.
-- `/cambio` no pide código de acceso (el id del trabajo es aleatorio y hay tope diario).
+- `/cambio` no pide código de acceso (cerrado el 11-dic a mediodía: ya lo pide) (el id del trabajo es aleatorio y hay tope diario).
 - Despliegue público en Railway hecho sin ti (ver 03:05): ¿se queda abierto, le pongo código de acceso (`PEV_ACCESS_CODE`) o lo apago? Sin código cualquiera con el enlace gasta de tus créditos hasta 25 videos al día.
 - Railway sin volumen: los videos se pierden en cada redeploy. Agregar volumen cuesta; no lo hice.
 - Gasto de la noche ≈ US$13–14 estimado; tu alerta es de 20 USD. No corro más lotes completos sin que lo veas.
