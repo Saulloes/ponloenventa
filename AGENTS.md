@@ -7,7 +7,12 @@ Marketplace/WhatsApp, más el texto de la publicación.
 ## Reglas del proyecto
 - Repo PÚBLICO del concurso: solo código escrito durante el evento (10–12 dic 2026)
   y material de prueba autorizado o ficticio. Nada de otros proyectos ni datos de clientes.
-- Commits y push solo cuando Saúl lo pida. Secretos fuera del repo (1Password / env).
+- Commits y push: Saúl autorizó (10-dic-2026) commits frecuentes y push a `main` durante todo el
+  Deskathon (hasta el 12-dic 12:00), para que se vea el avance. Antes de cada push corre
+  `sh scripts/check-secrets.sh --all` (también hay hook local pre-push). Fuera del evento vuelve la regla general: solo cuando Saúl lo pida.
+- El repo es público y lo revisan developers: nada de llaves, IDs de proyectos de otros negocios,
+  correos personales ni datos de clientes. Config local en `.env` (ignorado); ejemplo en `.env.example`.
+- Secretos: solo 1Password / variables del proveedor. Nunca en archivos, logs ni commits.
 - Fidelidad: los píxeles del artículo salen de la foto real (recorte + composición).
   Ningún modelo generativo redibuja el artículo. Fondo, luz, encuadre y movimiento sí se pueden mejorar.
 - Datos: el video y la publicación usan solo hechos confirmados por el vendedor.
