@@ -107,6 +107,11 @@ test('éxito: las salidas se publican completas (carpeta aprobado/) y lo demás 
   const { id } = await crear(s);
   const j = await terminar(s, id);
   assert.equal(j.status, 'listo');
+  // La API contesta «listo» desde la memoria un instante antes de que termine el guardado atómico de job.json
+  // (temporal + rename). Se espera a que el estado final esté EN DISCO; a partir de ahí no debe quedar ningún temporal.
+  let enDisco;
+  for (let i = 0; i < 100 && enDisco?.status !== 'listo'; i++) { enDisco = JSON.parse(await readFile(path.join(s.data, id, 'job.json'), 'utf8')); if (enDisco.status !== 'listo') await espera(50); }
+  assert.equal(enDisco.status, 'listo', 'el estado final quedó guardado en disco');
   const archivos = await arbol(path.join(s.data, id));
   for (const f of ['aprobado/video.mp4', 'aprobado/video.jpg', 'aprobado/publicacion.txt', 'job.json', 'foto.jpg']) assert.ok(archivos.includes(f), `falta ${f}`);
   assert.deepEqual(archivos.filter((f) => f.startsWith('intentos') || f.includes('.tmp') || f.startsWith('aprobado.')), [], 'sin temporales a la vista');

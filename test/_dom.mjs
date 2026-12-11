@@ -1,6 +1,6 @@
 // DOM mínimo para probar web/app.js y deska/*/app.js sin navegador: elementos por id, eventos, texto y relojes controlados.
 // No es un navegador: solo lo que esos dos archivos usan. Los relojes NO corren solos; la prueba decide cuándo (tick).
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 export function crearDom() {
   const porId = new Map();
@@ -56,8 +56,11 @@ export function crearRed(rutas) {
 }
 
 // Ejecuta un script de página como cuerpo de una función asíncrona, con estos nombres en lugar de los globales del navegador.
-export async function ejecutarPagina(archivo, globales) {
-  const src = await readFile(archivo, 'utf8');
+// El archivo se lee de forma síncrona a propósito: el script ARRANCA antes de que esta función regrese, así que quien no
+// espera la promesa (abrirWeb) y solo deja asentar las promesas no depende de cuánto tarde el disco. Con lectura asíncrona,
+// en un runner lento el script aún no había empezado al terminar `asentar()` y las pruebas veían la página sin iniciar.
+export function ejecutarPagina(archivo, globales) {
+  const src = readFileSync(archivo, 'utf8');
   const AsyncFunction = (async () => {}).constructor;
   const nombres = Object.keys(globales);
   return new AsyncFunction(...nombres, src)(...nombres.map((k) => globales[k]));

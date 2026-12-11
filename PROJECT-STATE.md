@@ -102,6 +102,8 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - [ ] Antes de desplegar lo anterior: lote con modelos (`npm run eval -- --tag r3`) para medir cuántos casos manda al respaldo la regla nueva de «número de piezas»; probar en producción un trabajo que venza; reiniciar el agente de llave local.
 - [ ] Producción sin disco persistente: la cuota diaria y los trabajos se pierden en cada despliegue. Decidir volumen en Railway o aceptar (el límite duro es el presupuesto del proveedor).
 - [ ] `npm audit --omit=dev`: 5 avisos altos, todos por `@imgly/background-removal-node` (tar, zod, lodash, su copia de sharp); sin versión corregida. No se forzó nada.
+- [x] Desplegado todo (11-dic 13:50) y prueba real en producción: licuadora lista en 191 s (respaldo). CI en GitHub: primera corrida falló por dos carreras de tiempo en las pruebas; corregidas.
+- [ ] Pendiente menor: el servidor responde «listo» unos ms antes de que `job.json` quede en disco.
 - [ ] Decisión de Saúl: ¿la autorización de la vendedora de velas cubre la portada pública? Si no, cambiar ese ejemplo por jabones.
 - [ ] Cobro (Stripe): idea de Saúl; no entra antes de la entrega. Ver recomendación en la conversación del 11-dic.
 
