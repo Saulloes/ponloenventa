@@ -6,34 +6,46 @@ Para quien quiere vender algo que ya tiene en casa (unas raquetas, una bici, una
 en Facebook Marketplace o WhatsApp y no sabe de diseño, edición ni prompts.
 
 ## Los agentes y cómo se pasan el trabajo
-No es un chat: el vendedor da una foto y cuenta qué vende (hablando o escribiendo), y un equipo de agentes hace el trabajo completo.
+**Pruébalo desde el celular:** https://web-production-20793921.up.railway.app (despliegue de prueba; el video tarda de 3 a 5 minutos).
+
+No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo.
 Cada uno deja una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
 
 ```mermaid
 flowchart LR
-  V([Vendedor:<br/>foto + audio o texto]) --> O[Oído<br/>audio → texto literal]
-  O --> A[Analista<br/>separa lo que SE VE<br/>de lo que se DIJO]
-  V --> A
-  A --> F1{Verificador<br/>de fidelidad<br/>¿recorte completo?}
-  F1 --> D[Director<br/>escenas, lugar, textos<br/>y explica por qué]
-  D --> H{Verificador<br/>de hechos<br/>¿cifras confirmadas?}
+  V([Vendedor:<br/>foto + lo que cuenta]) --> A[Analista<br/>separa lo que SE VE<br/>de lo que se DIJO]
+  A --> D[Director<br/>escenas, textos<br/>y explica por qué]
+  D --> H{Verificadores de hechos<br/>y de afirmaciones<br/>¿lo dijo el vendedor?}
   H -- no: se regresa<br/>(un reintento) --> D
-  H -- sí --> S[Escenógrafo<br/>genera el lugar VACÍO<br/>nunca toca el artículo]
-  S --> R[Render<br/>píxeles reales + movimiento]
-  R --> F2{Verificador<br/>de fidelidad<br/>mide proporción<br/>foto vs. video}
+  H -- sí --> F[Fotógrafo de estudio<br/>rehace la foto casera]
+  F --> M{Verificador<br/>¿es el MISMO artículo?<br/>proporción + silueta + juez}
+  M -- no: otro intento --> F
+  M -- sí --> C[Camarógrafo<br/>le da movimiento con Veo]
+  C --> M2{¿El movimiento<br/>lo cambió?}
+  M2 -- no --> R[Editor<br/>arma el video]
+  M2 -- sí: foto fija --> R
+  M -- no, dos veces --> K{Revisor del recorte<br/>¿limpio y entero?}
+  K -- sí --> S[Escenógrafo + recorte<br/>píxeles reales sobre<br/>un lugar generado]
+  K -- no --> O[Foto original<br/>a cuadro completo]
+  S --> R
+  O --> R
+  R --> F2{Verificador<br/>de fidelidad final}
   F2 -- igual --> E([Video + publicación<br/>+ sugerencias])
-  F2 -- cambió --> X([Se marca como<br/>no entregable])
+  F2 -- cambió --> X([No se entrega])
 ```
 
 | Agente | Qué decide | Código |
 |---|---|---|
-| Oído | Transcribe el audio tal como se dijo; lo que no se entiende no se inventa | `src/transcribe.mjs` |
+| Oído (extra) | Transcribe una nota de voz tal como se dijo; en la web se usa el dictado del teléfono | `src/transcribe.mjs` |
 | Analista | Qué se ve, qué dijo el vendedor, qué pidió y qué le conviene agregar (sugerencias, sin preguntas) | `src/agent.mjs` → `analyze` |
-| Director | Orden de escenas, acercamientos, lugar, textos con la voz del vendedor; explica sus decisiones | `src/agent.mjs` → `plan` |
-| Verificador de hechos | Rechaza cualquier cifra que el vendedor no dijo y regresa el plan al director | `src/agent.mjs` → `checkFacts` |
-| Escenógrafo | Genera con Veo el lugar que eligió el director, vacío; si falla, fondo liso | `src/pipeline.mjs` + `src/veo.mjs` |
-| Render | Recorta el artículo de la foto real y arma el video (FFmpeg) | `src/cutout.mjs`, `src/render.mjs` |
-| Verificador de fidelidad | Mide con números (no con opinión) que el artículo del video sea el de la foto | `src/fidelity.mjs` |
+| Director | Orden de escenas, textos con la voz del vendedor; explica sus decisiones | `src/agent.mjs` → `plan` |
+| Verificador de hechos | Rechaza cifras que el vendedor no dijo (con dos precios, vale el primero) y regresa el plan | `src/agent.mjs` → `checkFacts` |
+| Verificador de afirmaciones | Quita juicios de estado o calidad que el vendedor no dijo («impecable», «sin desgaste») | `src/agent.mjs` |
+| Fotógrafo de estudio | Rehace la foto casera como foto de estudio, con la original como referencia | `src/studio.mjs` |
+| Verificador «mismo artículo» | Compara la foto de estudio y el clip contra la original; si cambió, se descarta | `src/fidelity.mjs` → `checkSameItem` |
+| Camarógrafo | Anima la foto de estudio con Veo; se mide en varios instantes | `src/pipeline.mjs` + `src/veo.mjs` |
+| Revisor del recorte / Escenógrafo | Respaldo: recorte real sobre un lugar generado, o la foto original completa | `src/cutout.mjs`, `src/pipeline.mjs` |
+| Editor | Arma el video vertical con rótulos (FFmpeg) | `src/render.mjs` |
 
 Entrega: MP4 vertical 1080×1920 + título y descripción para Marketplace + mensaje de WhatsApp.
 
@@ -79,6 +91,8 @@ El vendedor y el precio del caso son ficticios.
 - Todo pasa por `runJob` (`src/job.mjs`): la web, el lote de pruebas y los scripts usan el mismo motor.
 
 ## Lote de pruebas
+Última corrida versionada: [docs/lote-r2/reporte.md](docs/lote-r2/reporte.md) — pasan 10 de 10 las comprobaciones automáticas (la anterior, 8 de 10: [comparación](docs/lote-r2/compara-r1-vs-r2.md)); un agente juez calificó los videos en 26.2/30 y sus hallazgos están en `docs/proceso-ia.md`. Ojo: en esa corrida el caso `guitarra` publicó una marca que el vendedor no dijo; el juez lo detectó y ya está corregido (lo no dicho no se publica), pero la hoja guardada es la de antes del arreglo.
+
 `node --env-file=.env scripts/eval.mjs --tag nombre` corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, hechos, fidelidad, precio correcto, tiempo y costo estimado). `--compare A B` compara dos corridas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
 
 ## Dentro de Deska

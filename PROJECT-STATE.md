@@ -86,6 +86,9 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - [x] Lote `r1`: 8/10 pasan; el juez del lote dio 23.1/30 (foto de estudio 28.3, respaldo 19.7) y tres problemas repetidos. Arreglos generales: silueta alineada + reintentos ante 429 (`vfetch`), revisión del recorte con tercer camino «foto original a cuadro completo», verificador de afirmaciones de estado/calidad, números con letra (`src/numbers.mjs`).
 - [x] Lote `r2`: 10/10 pasan las comprobaciones automáticas; tiempo mediano 212 s; ~US$0.48 por video (estimado). Calificación visual del juez: ver bitácora.
 - [x] Enlace público: https://web-production-20793921.up.railway.app (Railway, proyecto `ponlo-en-venta`, tope de 25 videos al día, sin código de acceso). Prueba real de punta a punta: listo en 322 s. Sin volumen: un redeploy borra los videos. El panel de Deska ya apunta ahí.
+- [x] Juez del lote sobre `r2`: 26.2/30 (antes 23.1). Falla grave corregida: marca, modelo o especificación que el vendedor no dijo ya no se publica (`unstated_specifics`, `checkUnstated` en `src/agent.mjs`); se sugiere como tip. Probado en texto con los 10 casos (`scripts/texto-check.mjs`) y de punta a punta con guitarra (`r3`). Sigue flojo: camino «foto original» (artículo chico, cuarto alrededor) y recorte que aún se ve pegado en 4 casos.
+- [x] deskathon-judge: 59/110 (antes 49). Lo que más suma depende de Saúl: grabar el demo y cargar los paneles en Deska.
+- [x] vendedor-real leyó la web: textos corregidos (3 a 5 minutos, «tu equipo», «mismo artículo con mejor luz»).
 - En pausa (decisión de Saúl): plantilla de presentador / servicios sin foto.
 - Dev: la llave vive en memoria de `scripts/dev-key-agent.mjs` (una huella); ese proceso solo acepta el host global de Vertex, por eso `.env` local lleva `PEV_VEO_LOC=global`.
 

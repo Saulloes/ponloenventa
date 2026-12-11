@@ -18,8 +18,21 @@ const ANALYZE_SCHEMA = {
     items_count_visible: { type: 'integer' },
     visible_details: {
       type: 'array',
-      description: 'Lo que se VE en la foto: colores, textos/marcas legibles, accesorios, desgaste. No inventes.',
+      description: 'Lo que se VE en la foto, descrito de forma NEUTRA y genérica: tipo de objeto, colores, partes, accesorios, desgaste. Sin nombres de marca o modelo ni especificaciones (eso va en unstated_specifics). No inventes.',
       items: { type: 'string' },
+    },
+    unstated_specifics: {
+      type: 'array',
+      description: 'Datos específicos que se ven o se suponen por la foto y que el vendedor NO dijo: marca, modelo, material, talla, capacidad, año, idioma u otra especificación. Uno por entrada. Vacío si no hay.',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['marca', 'modelo', 'material', 'talla', 'capacidad', 'año', 'idioma', 'otro'] },
+          value: { type: 'string', description: 'Solo el nombre o valor, lo más corto posible, como se escribiría en un anuncio (ej. "Acme", "X200", "500 ml")' },
+        },
+        required: ['kind', 'value'],
+        additionalProperties: false,
+      },
     },
     photo_quality: {
       type: 'object',
@@ -45,7 +58,7 @@ const ANALYZE_SCHEMA = {
     tips: {
       type: 'array',
       maxItems: 3,
-      description: 'Sugerencias para que el vendedor venda mejor la PRÓXIMA vez o complete la publicación (dato que falta, mejor foto). Solo si de verdad ayudan; vacío si ya está muy bien. No inventes porcentajes ni estadísticas.',
+      description: 'Sugerencias para que el vendedor venda mejor la PRÓXIMA vez o complete la publicación (dato que falta, mejor foto). Solo si de verdad ayudan; vacío si ya está muy bien. No inventes porcentajes ni estadísticas. Nunca nombres una marca, modelo o especificación que el vendedor no dijo.',
       items: {
         type: 'object',
         properties: {
@@ -59,7 +72,7 @@ const ANALYZE_SCHEMA = {
     detail_regions: {
       type: 'array',
       maxItems: 4,
-      description: 'Zonas de la foto que vale la pena mostrar de cerca (logo/modelo, desgaste, accesorio). Caja normalizada 0..1 sobre la imagen completa (x,y = esquina sup. izquierda).',
+      description: 'Zonas de la foto que vale la pena mostrar de cerca (logo, desgaste, accesorio). En label y reason no escribas nombres de marca o modelo que el vendedor no dijo («el logo», no el nombre). Caja normalizada 0..1 sobre la imagen completa (x,y = esquina sup. izquierda).',
       items: {
         type: 'object',
         properties: { label: { type: 'string' }, reason: { type: 'string' }, box },
@@ -68,7 +81,7 @@ const ANALYZE_SCHEMA = {
       },
     },
   },
-  required: ['item_name_guess', 'items_count_visible', 'visible_details', 'photo_quality', 'seller_facts', 'seller_wishes', 'tips', 'detail_regions'],
+  required: ['item_name_guess', 'items_count_visible', 'visible_details', 'unstated_specifics', 'photo_quality', 'seller_facts', 'seller_wishes', 'tips', 'detail_regions'],
   additionalProperties: false,
 };
 
@@ -77,6 +90,8 @@ Tu trabajo en este paso: mirar la foto real y leer lo que dijo el vendedor.
 Reglas de fidelidad:
 - Separa lo que VES de lo que el vendedor DIJO. Nunca conviertas una suposición en hecho.
 - Marca, modelo, talla, estado, precio y entrega solo cuentan como hechos si el vendedor los dijo. Lo que solo ves NO es hecho de venta.
+- DICHOS y VISTOS no se mezclan. seller_facts = solo lo que el vendedor dijo con sus palabras; nunca agregues ahí una marca, modelo, material, talla, capacidad, año o idioma que tú leíste o supusiste en la foto. item_name_guess, visible_details, tips y detail_regions son genéricos: tipo de objeto, color, partes visibles («guitarra acústica», «logo en el clavijero»), sin nombres de marca o modelo ni especificaciones que el vendedor no haya dicho. Todo dato específico que veas o supongas y que el vendedor NO dijo va en unstated_specifics, y solo ahí. Si el vendedor sí lo dijo, es un hecho suyo y no va en unstated_specifics.
+- Si hay una marca o un modelo que el vendedor no dijo, NO lo nombres en tips: el sistema le sugiere por su cuenta que lo escriba.
 - Si ves desgaste, raspones o detalles, anótalos: el comprador los va a ver.
 - DOS PRECIOS: si el vendedor dice dos precios para lo mismo («400 o lo menos 350», «pido 5000 pero lo dejo en 4500»), el precio de venta es el PRIMERO que dijo. Anota como hecho solo ese («Precio: $400»). El segundo es su margen para negociar: NO lo anotes en seller_facts, ni lo promedies, ni elijas tú. (Precios de cosas distintas, como «una en 200 y el par en 350», sí se anotan los dos, cada uno con lo que cubre.)
 - NO haces preguntas: el vendedor no quiere platicar con una máquina. Trabajas con la foto y lo que dijo.
@@ -86,13 +101,82 @@ Reglas de fidelidad:
 - La foto sirve si el artículo completo se ve y está razonablemente enfocado; no exijas perfección.`;
 
 export async function analyze({ imagePath, sellerText }) {
-  return askJSON({
+  const r = await askJSON({
     label: 'analyze',
     system: ANALYZE_SYSTEM,
     schema: ANALYZE_SCHEMA,
     images: [imagePath],
     prompt: `Lo que dijo el vendedor (texto o voz transcrita):\n"""${sellerText}"""\n\nAnaliza la foto y lo dicho. Devuelve el JSON.`,
   });
+  return { ...r, data: neutralAnalysis(r.data, sellerText) };
+}
+
+// ---------- 1b. DICHOS vs VISTOS (sin modelo) ----------
+// Un dato específico (marca, modelo, material, talla, capacidad, año, idioma…) que el analista vio o supuso y que NO está en las
+// palabras del vendedor no se publica. Aquí se decide con texto, no con criterio de un modelo: «lo dijo» = aparece en sus palabras.
+const squash = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]+/g, '');
+const GENERIC = /^(marca|modelo|logo|talla|material|color|original|generic[oa]|desconocid[oa]|ilegible|no visible|n\/?a|ningun[oa]?)$/i;
+// → términos vetados [{ value, kind }]: lo que el analista anotó como «visto pero no dicho» y que de verdad no está en lo que dijo el vendedor.
+export function unstatedTerms(analysis, sellerText = '') {
+  const said = squash(sellerText), out = [];
+  for (const u of analysis?.unstated_specifics || []) {
+    const v = String(u?.value || '').trim(), q = squash(v);
+    if (q.length < 2 || GENERIC.test(v) || said.includes(q)) continue; // el vendedor sí lo dijo («Mac Book» = «MacBook»)
+    if (!out.some((x) => squash(x.value) === q)) out.push({ value: v, kind: u.kind || 'otro' });
+  }
+  return out.sort((a, b) => b.value.length - a.value.length);
+}
+// Posiciones de `term` como palabra completa en `text`, sin distinguir mayúsculas ni acentos.
+function termHits(text, term) {
+  const t = String(text || ''), hits = [];
+  const one = (ch) => { const x = ch.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return x.length === 1 ? x : ch; }; // una unidad por carácter: las posiciones valen en el texto original
+  const hay = t.split('').map(one).join(''), needle = String(term).trim().split('').map(one).join('');
+  if (!needle) return hits;
+  const edge = (c) => !c || !/[a-z0-9ñ]/.test(c);
+  const dec = (a, b) => /[.,]/.test(a || '') && /\d/.test(b || ''); // «27» no es «27.5» ni «1,27»
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+    const e = at + needle.length;
+    if (edge(hay[at - 1]) && edge(hay[e]) && !(/^\d/.test(needle) && dec(hay[at - 1], hay[at - 2])) && !(/\d$/.test(needle) && dec(hay[e], hay[e + 1]))) hits.push({ start: at, end: e });
+  }
+  return hits;
+}
+export const hasTerm = (text, term) => termHits(text, term).length > 0;
+// Quita el término (y un «de la marca / modelo / talla…» que quedaría colgando) conservando el resto del texto y sus saltos de línea.
+export function cutTerm(text, term, { keepLabel = false } = {}) {
+  let t = String(text || '');
+  for (let h = termHits(t, term)[0], n = 0; h && n < 20; h = termHits(t, term)[0], n++) {
+    const pre = keepLabel ? t.slice(0, h.start) : t.slice(0, h.start).replace(/(?:\b(?:de|es|son|en)\s+)?(?:\b(?:la|el|un|una)\s+)?\b(?:marca|modelo|talla|material|año|idioma|capacidad)\s*:?[ \t]*$/i, '');
+    t = pre + ' ' + t.slice(h.end);
+  }
+  return t.replace(/\(\s*\)/g, '').replace(/[ \t]+([,.;:!?])/g, '$1').replace(/([,;:])(?=[,.;:!?])/g, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').replace(/^[ \t,;:]+/gm, '').replace(/[\s,;:–—-]+$/, '').replace(/\s+(y|e|o|con|de|en)$/i, '').trim();
+}
+const isName = (t) => t.kind === 'marca' || t.kind === 'modelo'; // nombre propio: se puede quitar la palabra sin romper la frase
+// Deja el análisis en términos neutros: nada de lo que el director recibe como «visto» nombra una marca, modelo o especificación
+// que el vendedor no dijo. Un hecho «del vendedor» que la nombre se descarta (el analista lo sacó de la foto, no de sus palabras).
+export function neutralAnalysis(analysis, sellerText = '') {
+  const a = { ...analysis, unstated_specifics: analysis.unstated_specifics || [] };
+  const terms = unstatedTerms(a, sellerText);
+  if (!terms.length) return a;
+  const has = (s, list = terms) => list.some((t) => hasTerm(s, t.value));
+  const names = terms.filter(isName), specs = terms.filter((t) => !isName(t));
+  // Nombres propios: se quita solo el nombre («logo ___ en el clavijero»). Otras especificaciones (material, talla…): quitar la
+  // palabra rompe la frase, así que los detalles vistos que la traen se descartan y los rótulos cortos se dejan (son internos).
+  const clean = (s) => names.reduce((t, x) => (hasTerm(t, x.value) ? cutTerm(t, x.value, { keepLabel: true }) : t), String(s || ''));
+  a.item_name_guess = clean(a.item_name_guess) || 'Artículo';
+  a.visible_details = (a.visible_details || []).filter((s) => !has(s, specs)).map(clean).filter((s) => s.length > 2);
+  a.seller_facts = (a.seller_facts || []).filter((f) => !has(f));
+  a.tips = (a.tips || []).filter((t) => !has(t.tip) && !has(t.why));
+  a.detail_regions = (a.detail_regions || []).map((r) => ({ ...r, label: clean(r.label) || 'Detalle', reason: clean(r.reason) }));
+  if (a.photo_quality) a.photo_quality = { ...a.photo_quality, issues: (a.photo_quality.issues || []).map(clean).filter(Boolean), retake_tip: clean(a.photo_quality.retake_tip) };
+  return a;
+}
+export const BRAND_TIP = { tip: 'Si quieres que diga la marca o el modelo, escríbemelos', why: 'Solo publico lo que tú me dices: lo que nada más se alcanza a ver en la foto no lo doy por hecho.' };
+// Términos vetados que todavía aparecen en lo que ve el comprador. → [{ phrase, field, kind }]
+// kind 'dato' (marca/modelo): al limpiar se quita solo el nombre; 'frase' (material, talla…): se quita la viñeta o el inciso.
+export function checkUnstated(planData, terms = []) {
+  const out = [];
+  for (const t of planTexts(planData)) for (const term of terms) if (hasTerm(t.text, term.value)) out.push({ phrase: term.value, field: t.field, kind: isName(term) ? 'dato' : 'frase' });
+  return out;
 }
 
 // ---------- 2. DIRECCIÓN CREATIVA ----------
@@ -158,7 +242,7 @@ Tú decides el encuadre, el orden, el ritmo, el texto, el lugar y el estilo. El 
 
 ESTRUCTURA (lo que mejor funciona en anuncios cortos; no la cambies sin razón):
 1. hero (0–2 s): el artículo completo + qué es + precio si existe. En 2 segundos se decide si alguien se detiene.
-2. detail: lo más bonito o lo que da confianza, de cerca (lo hecho a mano, la marca legible, o el desgaste real: la honestidad vende y evita reclamos). Debe mostrar una zona DISTINTA al encuadre del hero.
+2. detail: lo más bonito o lo que da confianza, de cerca (lo hecho a mano, el logo, o el desgaste real: la honestidad vende y evita reclamos). Debe mostrar una zona DISTINTA al encuadre del hero.
 3. facts: 2–4 datos que contestan lo que la gente pregunta primero.
 4. (opcional) otro detail solo si enseña algo nuevo y la zona se ve bien en la foto. Si dudas, no lo pongas.
 5. cta: cierre. El precio ya se muestra grande automáticamente; title = invitación corta ("Mándame mensaje"); subtitle = zona/entrega si se confirmó, o algo útil que sí dijo.
@@ -173,9 +257,14 @@ DATOS:
 
 ESTADO Y CALIDAD (regla dura; un revisor automático rechaza el plan si la rompes):
 - Los rótulos del video y la publicación solo pueden AFIRMAR estado, condición, calidad, funcionamiento, limpieza, uso, autenticidad o cuidado del artículo si el VENDEDOR lo dijo (está en HECHOS CONFIRMADOS o en sus palabras). Usa su misma idea, sin subirle: si dijo «casi no la usé», no escribas «como nueva»; si dijo «funciona», no escribas «funciona perfecto».
-- Lo que solo se VE en la foto se puede describir de forma NEUTRA: color, tipo, material evidente, partes y accesorios visibles, textos o marcas legibles («color azul», «con su cable», «teclado en español»). NUNCA como juicio de estado: prohibido «sin desgaste», «sin rayones», «impecable», «en muy buen estado», «como nuevo», «bien cuidado», «teclas limpias», «pantalla intacta», «de excelente calidad», «resistente», «original», si el vendedor no lo dijo. Que algo se vea bien en la foto no lo vuelve un hecho.
+- Lo que solo se VE en la foto se puede describir de forma NEUTRA y genérica: tipo de objeto, color, partes y accesorios visibles («color azul», «con su cable»). NUNCA como juicio de estado: prohibido «sin desgaste», «sin rayones», «impecable», «en muy buen estado», «como nuevo», «bien cuidado», «teclas limpias», «pantalla intacta», «de excelente calidad», «resistente», «original», si el vendedor no lo dijo. Que algo se vea bien en la foto no lo vuelve un hecho.
 - Si el vendedor PIDIÓ que el video transmita algo («que se vea que está bien cuidada»), eso es un deseo de estilo, no un hecho: lógralo con el encuadre, el lugar y sus hechos reales, no escribiendo la afirmación.
 - Si no dijo nada del estado, no hables del estado: describe qué es y deja que la foto hable.
+
+MARCA, MODELO Y ESPECIFICACIONES (regla dura; el mismo revisor rechaza el plan si la rompes):
+- Marca, modelo, línea, material, talla, medida, capacidad, año, idioma, compatibilidad o cualquier otro dato específico solo se escribe si el VENDEDOR lo dijo con sus palabras. Si lo dijo, úsalo tal cual: es de lo que más vende.
+- Si no lo dijo, NO se escribe en ningún lado (rótulos, título, descripción, WhatsApp), aunque se lea en la foto o tú reconozcas el producto. Un detail puede enseñar el logo de cerca con un rótulo genérico («Mira el detalle»), sin nombrarlo.
+- Tampoco lo insinúes («de marca reconocida», «de buena marca», «original»).
 
 VOZ:
 - Los textos suenan a la persona que vende, no a una tienda. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
@@ -194,7 +283,7 @@ export async function plan({ analysis, facts, sellerText }) {
     label: 'plan',
     system: PLAN_SYSTEM,
     schema: PLAN_SCHEMA,
-    prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (para decidir encuadre y detalles; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nLO QUE DIJO EL VENDEDOR, CON SUS PALABRAS (para la voz; no es fuente de datos nuevos):\n"""${sellerText || ''}"""\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nLO QUE PIDIÓ EL VENDEDOR SOBRE EL ESTILO (tómalo en cuenta; tú decides cómo lograrlo y lo explicas):\n${(analysis.seller_wishes || []).map((f) => '- ' + f).join('\n') || '- (nada)'}\n\nDiseña el video y el texto de la publicación.`,
+    prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (solo para decidir encuadre y para descripciones neutras: tipo, color, partes; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nLO QUE DIJO EL VENDEDOR, CON SUS PALABRAS (para la voz; no es fuente de datos nuevos):\n"""${sellerText || ''}"""\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nLO QUE PIDIÓ EL VENDEDOR SOBRE EL ESTILO (tómalo en cuenta; tú decides cómo lograrlo y lo explicas):\n${(analysis.seller_wishes || []).map((f) => '- ' + f).join('\n') || '- (nada)'}\n\nDiseña el video y el texto de la publicación.`,
   });
 }
 
@@ -230,23 +319,25 @@ export function checkFacts(planData, facts, { banned = [], sellerText = '' } = {
 const norm = (n) => n.replace(/[.,]$/, '').replace(/,/g, '');
 
 // ---------- 4. VERIFICADOR DE AFIRMACIONES ----------
-// checkFacts solo ve cifras. Esto revisa las afirmaciones de estado o calidad («sin desgaste», «impecable», «teclas limpias»):
-// cada una debe estar respaldada por algo que el VENDEDOR dijo. Lo que solo se ve en la foto no respalda un juicio de estado.
+// checkFacts solo ve cifras. Esto revisa las afirmaciones de estado o calidad («sin desgaste», «impecable», «teclas limpias») y los
+// datos específicos (marca, modelo, material, talla, capacidad, año, idioma…): cada uno debe estar respaldado por algo que el
+// VENDEDOR dijo. Lo que solo se ve en la foto no respalda ni un juicio de estado ni un nombre de marca.
 const CLAIMS_SCHEMA = {
   type: 'object',
   properties: {
     claims: {
       type: 'array',
-      description: 'TODAS las afirmaciones de estado, condición, calidad, funcionamiento, limpieza, uso, autenticidad o cuidado del artículo que aparecen en los textos. Vacío si no hay.',
+      description: 'TODAS las afirmaciones de estado, condición, calidad, funcionamiento, limpieza, uso, autenticidad o cuidado del artículo, y TODOS los datos específicos (marca, modelo, material, talla, capacidad, año, idioma u otra especificación) que aparecen en los textos. Vacío si no hay.',
       items: {
         type: 'object',
         properties: {
-          phrase: { type: 'string', description: 'La afirmación COPIADA LETRA POR LETRA del texto (el tramo más corto que la contiene, sin cambiar mayúsculas, acentos ni signos)' },
+          phrase: { type: 'string', description: 'La afirmación COPIADA LETRA POR LETRA del texto (el tramo más corto que la contiene, sin cambiar mayúsculas, acentos ni signos). Para un dato específico: solo el nombre o valor (la marca, el modelo, «talla 27»), no la oración.' },
+          kind: { type: 'string', enum: ['estado', 'dato'], description: 'estado = estado, condición, calidad, funcionamiento, uso, cuidado. dato = marca, modelo, material, talla, capacidad, año, idioma u otra especificación.' },
           field: { type: 'string', description: 'Identificador del texto donde aparece, tal como viene entre corchetes' },
           seller_support: { type: 'string', description: 'Cita textual de lo que dijo el vendedor que la respalda, o "" si no dijo nada que la respalde' },
           supported: { type: 'boolean', description: 'true solo si el vendedor dijo eso mismo o algo que lo implica directamente, sin exagerarlo' },
         },
-        required: ['phrase', 'field', 'seller_support', 'supported'],
+        required: ['phrase', 'kind', 'field', 'seller_support', 'supported'],
         additionalProperties: false,
       },
     },
@@ -257,8 +348,9 @@ const CLAIMS_SCHEMA = {
 const CLAIMS_SYSTEM = `Eres el revisor de afirmaciones de un anuncio de segunda mano o de un producto casero. Recibes lo que DIJO el vendedor y los TEXTOS del anuncio (rótulos del video y publicación).
 Tu trabajo: listar cada afirmación sobre el ESTADO, CONDICIÓN, CALIDAD, FUNCIONAMIENTO, LIMPIEZA, USO, AUTENTICIDAD o CUIDADO del artículo que aparezca en los textos, y decir si el vendedor la respaldó.
 Sí son afirmaciones de este tipo: «sin desgaste», «sin rayones», «impecable», «en muy buen estado», «como nuevo», «bien cuidada», «teclas limpias», «funciona perfecto», «listo para usarse», «de excelente calidad», «resistente», «original», «casi sin uso», «nunca usado».
-NO son afirmaciones de este tipo (no las listes): descripciones neutras de lo que se ve (color, tipo, material, partes, accesorios, marcas o textos legibles), el precio, cantidades, la zona o la entrega, invitaciones («mándame mensaje»), y defectos o desgaste que el anuncio reconoce («tiene un raspón»): la honestidad no necesita respaldo.
+NO son afirmaciones de este tipo (no las listes): descripciones neutras y genéricas de lo que se ve (color, tipo de objeto, partes, accesorios), el precio, cantidades, la zona o la entrega, invitaciones («mándame mensaje»), y defectos o desgaste que el anuncio reconoce («tiene un raspón»): la honestidad no necesita respaldo.
 Respaldo: una afirmación está respaldada solo si el vendedor dijo eso mismo o algo que lo implica directamente. No vale exagerar: «casi no la usé» respalda «casi sin uso» pero NO «como nueva» ni «impecable»; «funciona» no respalda «funciona perfecto»; «nuevas, con su etiqueta» sí respalda «nuevas». Un deseo del vendedor sobre el video («quiero que se vea bien cuidada») NO es un hecho y no respalda nada. Que algo se vea bien en la foto tampoco.
+DATOS ESPECÍFICOS (kind = "dato"): lista también cada marca, modelo, línea, material, talla, medida, capacidad, año, idioma, compatibilidad u otra especificación del artículo que aparezca en los textos, una entrada por cada texto donde aparece. Están respaldados SOLO si el vendedor los dijo con sus palabras (o dijo algo que los contiene: «MacBook Air M1» respalda «MacBook», «Air» y «M1»; una variante de escritura de lo mismo también vale). Que la marca se lea en la foto, o que tú reconozcas el producto, NO es respaldo. La lista de hechos anotados tampoco basta si en las palabras del vendedor no está. No son datos específicos: el tipo de objeto («guitarra acústica», «licuadora», «tenis»), el color, las partes y accesorios, el sabor u olor, ni cantidades y precios (esos los revisa otro verificador).
 Copia cada frase letra por letra del texto donde aparece. Ante la duda sobre si el vendedor lo dijo, supported = false.`;
 
 // Textos que ve el comprador, con un identificador estable para cada uno.
@@ -280,7 +372,7 @@ export async function checkClaims({ planData, facts, sellerText }) {
     label: 'afirmaciones',
     system: CLAIMS_SYSTEM,
     schema: CLAIMS_SCHEMA,
-    prompt: `LO QUE DIJO EL VENDEDOR, CON SUS PALABRAS:\n"""${sellerText || ''}"""\n\nHECHOS QUE SE ANOTARON DE LO QUE DIJO:\n${facts.map((f) => '- ' + f).join('\n')}\n\nTEXTOS DEL ANUNCIO:\n${texts.map((t) => `[${t.field}] ${t.text}`).join('\n')}\n\nLista las afirmaciones de estado o calidad y si están respaldadas. Devuelve el JSON.`,
+    prompt: `LO QUE DIJO EL VENDEDOR, CON SUS PALABRAS:\n"""${sellerText || ''}"""\n\nHECHOS QUE SE ANOTARON DE LO QUE DIJO:\n${facts.map((f) => '- ' + f).join('\n')}\n\nTEXTOS DEL ANUNCIO:\n${texts.map((t) => `[${t.field}] ${t.text}`).join('\n')}\n\nLista las afirmaciones de estado o calidad y los datos específicos (marca, modelo, material, talla, capacidad, año, idioma…), y si están respaldados. Devuelve el JSON.`,
   });
   const claims = (r.data.claims || []).filter((c) => c.phrase && c.phrase.trim().length >= 3);
   return { data: { claims, unsupported: claims.filter((c) => c.supported !== true) }, meta: r.meta };
@@ -318,6 +410,7 @@ export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {
   const removed = [], left = [];
   // Primero las frases largas: si «impecable» se quita antes, «la caja está impecable» ya no se encuentra y parecería pendiente.
   const phrases = [...new Set(unsupported.map((u) => u.phrase))].sort((a, b) => b.length - a.length);
+  const datos = new Set(unsupported.filter((u) => u.kind === 'dato').map((u) => u.phrase)); // marca/modelo/especificación: se quita solo el dato, no la oración
   const before = planTexts(planData).map((t) => t.text);
   for (const phrase of phrases) {
     let hit = false;
@@ -326,11 +419,13 @@ export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {
     for (const s of plan.scenes) {
       short(() => s.title, (v) => { s.title = v; });
       short(() => s.subtitle, (v) => { s.subtitle = v; });
-      const keep = (s.bullets || []).filter((b) => !findFolded(b, phrase));
-      if (keep.length !== (s.bullets || []).length) { s.bullets = keep; hit = true; }
+      // Un dato sin respaldo dentro de una viñeta: se quita el dato y la viñeta sigue si todavía dice algo; si no, se va completa.
+      const keep = (s.bullets || []).map((b) => (!findFolded(b, phrase) ? b : datos.has(phrase) && hasTerm(b, phrase) && cutTerm(b, phrase).split(/\s+/).length >= 2 ? cutTerm(b, phrase) : null));
+      if (keep.some((b, i) => b !== s.bullets[i])) { s.bullets = keep.filter((b) => b != null); hit = true; }
     }
     for (const k of ['marketplace_title', 'marketplace_description', 'whatsapp_message']) {
-      const v = k === 'marketplace_title' ? cutPhrase(plan.listing[k], phrase) : cutSentence(plan.listing[k], phrase);
+      const v = !findFolded(plan.listing[k], phrase) ? null : datos.has(phrase) && hasTerm(plan.listing[k], phrase) ? cutTerm(plan.listing[k], phrase)
+        : k === 'marketplace_title' ? cutPhrase(plan.listing[k], phrase) : cutSentence(plan.listing[k], phrase);
       if (v != null) { plan.listing[k] = v; hit = true; }
     }
     (hit || before.some((t) => findFolded(t, phrase)) ? removed : left).push(phrase); // estaba en el plan original y ya se fue con otra frase

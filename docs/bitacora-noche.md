@@ -27,6 +27,13 @@ Las horas son del reloj de la máquina.
 - Clips de Veo esta noche (acumulado): 5 del bloque 1 + hasta 10 de `r1` + hasta 10 de `r2` + 1 de la prueba pública ≈ 20–26 (solo se anima cuando la foto de estudio pasa; cuenta exacta en los `result.json` de `out/eval/`). Imágenes ≈ 50. Gasto estimado de la noche: US$5.7 (r1) + US$4.8 (r2) + ~US$3 de pruebas ≈ US$13–14. NO leído de Billing.
 - Sigue: calificación del juez sobre `r2` → decidir siguiente arreglo; vendedor-real sobre la web; deskathon-judge.
 
+## 03:45 — Cierre del bloque 3 (juez de r2, marca no dicha, textos de la web, lo que lee el jurado)
+- Hecho: juez del lote sobre `r2` = 26.2/30; corregida la falla grave (marca que el vendedor no dijo); vendedora de prueba → textos de la web corregidos y desplegados; deskathon-judge = 59/110; README con enlace y diagrama nuevo, descripción con cifras actuales, reporte del lote versionado en `docs/lote-r2/`.
+- Contra el plan: seguí el orden lote → arreglar lo que más falla → web. No me salí del plan en este bloque.
+- Clips de Veo en este bloque: 0 o 1 (una corrida real de guitarra, que terminó por el camino de foto original). Gasto del bloque ≈ US$1.2 estimado (lote de solo texto + guitarra).
+- Lo que dejo sin hacer a propósito: no corro un tercer lote completo (gasto ya cerca de tu alerta); no rediseño el camino «foto original» ni el de recorte (son los dos pendientes de calidad que señaló el juez; cada uno pide corridas reales para validarse).
+- Sigue (para Saúl, en orden de puntos): 1) probar la web en tu teléfono y grabar el demo con `docs/demo-guion.md`; 2) «Load a folder» con los dos paneles de `deska/` y grabarlos; 3) decidir sobre el enlace público.
+
 ## Decisiones que quedan para Saúl
 - Plantilla de presentador para servicios (avatar): ¿se retoma? Hoy un encargo sin foto no se atiende.
 - Código de acceso en el panel de Deska: sus docs dicen que un panel no debe pedir llaves ni contraseñas; podría objetarse en revisión del Marketplace.

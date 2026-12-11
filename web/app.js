@@ -176,9 +176,9 @@
     $('avance-relleno').style.width = pct + '%';
     $('avance').setAttribute('aria-valuenow', String(pct));
     $('tiempo').textContent = `Llevamos ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
-    $('p-espera').textContent = seg > 170
+    $('p-espera').textContent = seg > 330
       ? 'Está tardando un poco más de lo normal, pero seguimos trabajando. No cierres esta pantalla.'
-      : 'Tarda como 2 minutos. Puedes dejar esta pantalla abierta; aquí te aviso.';
+      : 'Tarda de 3 a 5 minutos. Deja esta pantalla abierta; aquí te aviso cuando esté.';
   }
 
   function pintarPasos(job) {
@@ -265,7 +265,7 @@
       li.appendChild(el('span', 'tip', s.tip));
       if (s.why) li.appendChild(el('span', 'why', s.why));
       if (s.source && /^https:\/\//.test(s.source)) {
-        const a = el('a', '', 'Ver la fuente'); a.href = s.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        const a = el('a', '', 'De dónde sale este dato'); a.href = s.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
         li.appendChild(a);
       }
       tips.appendChild(li);
@@ -324,7 +324,7 @@
   function respaldoWhatsApp(texto) {
     // Sin compartir con archivo: se abre WhatsApp con el mensaje y el video se descarga para adjuntarlo.
     window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
-    aviso('e-compartir', 'Abrí WhatsApp con tu mensaje. Desde aquí no puedo adjuntar el video: descárgalo con el botón de abajo y agrégalo en el chat.');
+    aviso('e-compartir', 'Abrí WhatsApp con tu mensaje listo. Tu teléfono no me deja pegar el video desde aquí: descárgalo con el botón de abajo y agrégalo en el chat.');
     pasosPublicar(['Toca «Descargar video».', 'En WhatsApp, toca el clip o el «+» y elige el video.', 'Para Marketplace, sube el mismo video y copia el texto de arriba.']);
     $('btn-descargar').focus();
   }
@@ -354,7 +354,7 @@
     if (!conservarTexto) { $('in-texto').value = ''; store.set(LS.borrador, null); }
     show($('r-foto'), false); show($('r-texto'), false); show($('r-cambio'), false);
     $('in-foto').value = '';
-    document.title = 'Ponlo en venta — tu video para vender, listo en 2 minutos';
+    document.title = 'Ponlo en venta — tu video para vender, listo en unos minutos';
     vista('v-foto');
   }
 
@@ -409,7 +409,7 @@
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
-      document.title = 'Ponlo en venta — tu video para vender, listo en 2 minutos';
+      document.title = 'Ponlo en venta — tu video para vender, listo en unos minutos';
       if (estado.jobId && !estado.resultado && !$('v-trabajando').hidden) consultar();
     });
 

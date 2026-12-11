@@ -6,7 +6,7 @@
 // Tercer camino (si el recorte no sirve o el respaldo no pasa la medición): la foto ORIGINAL a cuadro completo + rótulos. Siempre fiel.
 import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
-import { analyze, plan as makePlan, checkFacts, secondPrices, checkClaims, stripClaims } from './agent.mjs';
+import { analyze, plan as makePlan, checkFacts, secondPrices, checkClaims, stripClaims, unstatedTerms, checkUnstated, cutTerm, BRAND_TIP } from './agent.mjs';
 import { cutout } from './cutout.mjs';
 import { render, renderStudio, renderOriginal } from './render.mjs';
 import { checkCutout, checkFrame, checkSameItem, sameItemSummary, reviewCutout, SILHOUETTE } from './fidelity.mjs';
@@ -24,7 +24,7 @@ export const AGENTES = {
   estudio: 'Fotógrafo de estudio: rehace la foto casera como foto de anuncio, con el mismo artículo en el lugar que eligió el director',
   camarografo: 'Camarógrafo: anima la foto de estudio con un movimiento lento de cámara (el artículo no se mueve)',
   escenografo: 'Escenógrafo (respaldo): genera el lugar vacío donde se coloca el recorte del artículo (nunca toca el artículo)',
-  hechos: 'Verificador de hechos: rechaza cualquier cifra, y cualquier afirmación de estado o calidad, que el vendedor no dijo',
+  hechos: 'Verificador de hechos: rechaza cualquier cifra, cualquier afirmación de estado o calidad y cualquier marca, modelo o especificación que el vendedor no dijo',
   render: 'Render: arma el video (imagen verificada + rótulos) con herramientas deterministas',
   fidelidad: 'Verificador de fidelidad: compara contra la foto ORIGINAL, con medición y con revisión de detalles, que sea el mismo artículo',
 };
@@ -62,9 +62,47 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
 
 // Paso 2: dirigir, verificar, renderizar y volver a verificar. Al final el vendedor solo aprueba o pide un cambio.
 export async function finish(state, { log = () => {}, planOverride, reusePlate = false } = {}) {
-  state.bitacora ||= [];
+  const { p, problems, claims, facts, omitidos } = await direct(state, { log, planOverride });
+  // Camino principal: foto de estudio verificada. Si está apagado (PEV_STUDIO=off) o no pasa la revisión, respaldo.
+  let out = null;
+  if (process.env.PEV_STUDIO === 'off') nota(state, 'estudio', 'Foto de estudio apagada: uso el respaldo (recorte de la foto real sobre el lugar).', 'PEV_STUDIO=off.');
+  else {
+    try { out = await studioPath(state, p, { log, reuse: reusePlate }); }
+    catch (e) { nota(state, 'estudio', 'El camino de foto de estudio falló; uso el respaldo.', `Motivo: ${e.message.slice(0, 160)}`, { ok: false }); }
+  }
+  const respaldo = !out;
+  if (respaldo) out = await legacyPath(state, p, { log, reusePlate });
+  const { video, fidelity } = out;
+  fidelity.respaldo = respaldo;
+
+  // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
+  const entregable = problems.length === 0 && claims.ok && fidelity.ok === true;
+  if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
+  // Sugerencias al entregar. Solo con fuente: nada de porcentajes inventados.
+  const sugerencias = [
+    ...(state.analysis.tips || []),
+    ...(omitidos ? [BRAND_TIP] : []), // lo omitido se sugiere, sin nombrar la marca supuesta
+    { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
+      why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
+      source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
+  ];
+  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0 && claims.ok, problems, claims }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
+  await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
+  await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
+  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
+  return result;
+}
+
+
+// Director + verificadores de texto (cifras, afirmaciones, marca/modelo/especificación). Solo llamadas de texto: no genera imágenes
+// ni video. Devuelve el plan ya corregido y lo que encontró cada verificador. Lo usa finish() y el lote de solo texto.
+export async function direct(state, { log = () => {}, planOverride } = {}) {
+  state.bitacora ||= []; state.trace ||= [];
   const facts = [...state.analysis.seller_facts];
   log('Decidiendo cómo presentarlo…');
+  // Marca, modelo o especificación que el analista vio en la foto y el vendedor NO dijo: términos vetados, sin modelo.
+  const vetados = unstatedTerms(state.analysis, state.sellerText);
+  const omitidos = vetados.some((x) => x.kind === 'marca' || x.kind === 'modelo'); // solo entonces se sugiere «escríbeme la marca o el modelo»
   let p = planOverride ? { data: planOverride, meta: { label: 'director (plan reusado)', ms: 0 } } : await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts });
   // Dos precios para lo mismo («400 o lo menos 350»): se publica el primero; el segundo queda vetado para el verificador.
   const banned = secondPrices(state.sellerText);
@@ -92,7 +130,10 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
     const review = async (label) => {
       const c = await checkClaims({ planData: p.data, facts, sellerText: state.sellerText });
       state.trace.push({ ...c.meta, label, cost_usd: llmCost(c.meta) });
-      return c.data.unsupported.map((x) => ({ phrase: x.phrase, field: x.field }));
+      const found = c.data.unsupported.map((x) => ({ phrase: x.phrase, field: x.field, kind: x.kind === 'dato' ? 'dato' : 'estado' }));
+      // Revisión sin modelo: los términos vetados que sigan en lo que ve el comprador se rechazan aunque el revisor no los marque.
+      for (const u of checkUnstated(p.data, vetados)) if (!found.some((x) => x.phrase === u.phrase && x.field === u.field)) found.push(u);
+      return found;
     };
     const lista = (u) => u.map((x) => `«${x.phrase}»`).join(', ');
     try {
@@ -100,8 +141,8 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
       let uns = await review('verificador de afirmaciones');
       claims.checked = true; claims.first = uns;
       if (uns.length && !planOverride) {
-        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas del estado o la calidad que el vendedor no dijo (${lista(uns)}). Se lo regresé al director.`, 'Que algo se vea bien en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
-        const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó estas afirmaciones porque el vendedor NO las dijo; no las uses ni otras parecidas sobre estado o calidad: ${lista(uns)})`] });
+        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo o especificación): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
+        const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo o especificaciones: ${lista(uns)})`] });
         state.trace.push({ ...p2.meta, label: 'director (corrección de afirmaciones)', cost_usd: llmCost(p2.meta) });
         const numbers2 = checkFacts(p2.data, facts, { banned, sellerText: state.sellerText });
         if (numbers2.length <= problems.length) { p = p2; problems = numbers2; uns = await review('verificador de afirmaciones (2.º intento)'); } // si el nuevo plan trae cifras inventadas, se conserva el anterior y se limpian sus frases
@@ -111,17 +152,27 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
         p.data = s.plan; claims.removed = s.removed; claims.left = s.left;
         problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
       }
+      for (const u of checkUnstated(p.data, vetados)) if (!claims.left.includes(u.phrase)) claims.left.push(u.phrase); // no debería quedar ninguno: si queda, no se entrega
       claims.unsupported = uns; claims.ok = claims.left.length === 0;
-      nota(state, 'hechos', !claims.first.length ? 'Ningún rótulo ni la publicación afirma algo del estado o la calidad que el vendedor no haya dicho.'
-        : !uns.length ? `Después de 1 corrección del director, ya no queda ninguna afirmación de estado o calidad sin respaldo (antes: ${lista(claims.first)}).`
+      nota(state, 'hechos', !claims.first.length ? 'Ningún rótulo ni la publicación afirma un estado, una calidad, una marca, un modelo o una especificación que el vendedor no haya dicho.'
+        : !uns.length ? `Después de 1 corrección del director, ya no queda ninguna afirmación ni dato sin respaldo (antes: ${lista(claims.first)}).`
         : claims.ok ? `El director insistió; quité yo mismo las frases sin respaldo: ${claims.removed.map((x) => `«${x}»`).join(', ')}.`
         : `No pude quitar estas afirmaciones sin respaldo: ${claims.left.map((x) => `«${x}»`).join(', ')}. El video no se entrega así.`,
-        'Regla: estado, condición o calidad solo se afirman si el vendedor lo dijo. Lo que solo se ve en la foto se describe de forma neutra.', { ok: claims.ok });
+        'Regla: estado, calidad, marca, modelo y especificaciones solo se publican si el vendedor los dijo. Lo que solo se ve en la foto se describe de forma neutra.', { ok: claims.ok });
+      if (omitidos) nota(state, 'hechos', 'En la foto se alcanza a ver una marca, un modelo o una especificación que el vendedor no dijo: no se publica y se le sugiere escribirla.', 'Una marca mal leída en una foto es un dato falso en el anuncio.', { ok: true });
     } catch (e) {
-      claims.error = e.message.slice(0, 160); claims.ok = false; // sin revisión no se entrega: los verificadores mandan
+      claims.error = e.message.slice(0, 160); claims.ok = false; claims.left = [...new Set([...claims.left, ...checkUnstated(p.data, vetados).map((u) => u.phrase)])]; // sin revisión no se entrega: los verificadores mandan
       nota(state, 'hechos', 'No pude revisar las afirmaciones de estado o calidad (falló el revisor): el video no se entrega sin esa revisión.', `Motivo: ${claims.error}`, { ok: false });
     }
   }
+
+  // Con el revisor apagado, la revisión sin modelo de marca/modelo sigue activa.
+  if (!claims.checked && !claims.error) {
+    const u = checkUnstated(p.data, vetados);
+    if (u.length) { const s = stripClaims(p.data, u, { fallbackHeadline: state.analysis.item_name_guess || '' }); p.data = s.plan; claims.removed = s.removed; claims.left = checkUnstated(p.data, vetados).map((x) => x.phrase); claims.ok = !claims.left.length; problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText }); }
+  }
+  // Las explicaciones al vendedor tampoco nombran la marca supuesta.
+  if (vetados.length) p.data.decisions = (p.data.decisions || []).map((d) => vetados.filter((x) => x.kind === 'marca' || x.kind === 'modelo').reduce((t, x) => cutTerm(t, x.value), d)).filter(Boolean);
 
   // El precio que dio el vendedor nunca debe faltar en la publicación (una vez el director lo omitió).
   const precio = (p.data.price_label || '').match(/\d[\d,.]*/)?.[0];
@@ -129,34 +180,7 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
     p.data.listing.marketplace_description = p.data.listing.marketplace_description.trim() + ` Precio: ${p.data.price_label}.`;
     nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
   }
-
-  // Camino principal: foto de estudio verificada. Si está apagado (PEV_STUDIO=off) o no pasa la revisión, respaldo.
-  let out = null;
-  if (process.env.PEV_STUDIO === 'off') nota(state, 'estudio', 'Foto de estudio apagada: uso el respaldo (recorte de la foto real sobre el lugar).', 'PEV_STUDIO=off.');
-  else {
-    try { out = await studioPath(state, p, { log, reuse: reusePlate }); }
-    catch (e) { nota(state, 'estudio', 'El camino de foto de estudio falló; uso el respaldo.', `Motivo: ${e.message.slice(0, 160)}`, { ok: false }); }
-  }
-  const respaldo = !out;
-  if (respaldo) out = await legacyPath(state, p, { log, reusePlate });
-  const { video, fidelity } = out;
-  fidelity.respaldo = respaldo;
-
-  // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
-  const entregable = problems.length === 0 && claims.ok && fidelity.ok === true;
-  if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
-  // Sugerencias al entregar. Solo con fuente: nada de porcentajes inventados.
-  const sugerencias = [
-    ...(state.analysis.tips || []),
-    { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
-      why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
-      source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
-  ];
-  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0 && claims.ok, problems, claims }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
-  await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
-  await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
-  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
-  return result;
+  return { p, problems, claims, facts, omitidos };
 }
 
 // RESPALDO: el camino anterior. Escenógrafo (lugar vacío con Veo) + recorte del artículo compuesto encima + medición.

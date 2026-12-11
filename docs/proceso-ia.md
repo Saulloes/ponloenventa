@@ -29,6 +29,7 @@ flowchart TD
 |---|---|---|
 | 10-dic 19:06 | 44/110 | Score inicial. Punta a punta 15/30 · agentes 14/25 · consumidor 5/20 · originalidad 9/15 · video y descripción 1/10 · extra Deska 0/10. Los pesos tienen fuente; el reparto dentro de cada criterio es provisional (la escala interna no es pública). |
 | 10-dic 20:55 | 49/110 | +5. Punta a punta 16 (+1) · agentes 17 (+3) · consumidor 5 · originalidad 10 (+1) · video y descripción 1 · Deska 0. No dio puntos por: lugar decidido por el director (el render aún no lo usa), Veo solo-fondo (script suelto), dictado (sin caso con audio), ni documentación del proceso. |
+| 11-dic 03:15 | 59/110 | +10. Punta a punta 20 (+4) · agentes 18 (+1) · consumidor 11 (+6) · originalidad 9 (−1) · video y descripción 1 · Deska 0. Sube por el enlace público, la web de 3 pantallas y el lote 10/10. No da puntos por Deska (sin probar dentro de Deska) ni por video (no existe). |
 
 ## Registro de delegaciones
 El orden de las filas es el orden real del trabajo. Las horas anteriores a las 20:16 del 10-dic se anotaron a mano y pueden estar desfasadas (algunas quedaron adelantadas); desde esa fila se toman del reloj.
@@ -70,3 +71,6 @@ El orden de las filas es el orden real del trabajo. Las horas anteriores a las 2
 | 11-dic 02:45 | video-pipeline | Los cuatro arreglos | Silueta alineada, reintentos, revisión de recorte + foto original, verificador de afirmaciones, números con letra. 2 imágenes, 0 clips | Correr lote `r2` |
 | 11-dic 02:50 | coordinador | Despliegue en Railway | Enlace público; prueba real lista en 322 s; encontré que el panel de Deska mandaba `foto_base64` y el servidor leía `foto`: corregido | Panel de Deska apunta al host real |
 | 11-dic 03:00 | lote `r2` | 10 casos reales | 10/10 pasan; 212 s mediana; ~US$0.48 (estimado) | Juez del lote sobre `r2` |
+| 11-dic 03:10 | juez-lote | Calificar `r2` | 26.2/30 (antes 23.1). Falla grave: en guitarra se publicó una marca que el vendedor no dijo y que no se lee en la foto. Recorte aún «pegado» en 4 casos | Arreglo general: marca/modelo/especificación solo si lo dijo el vendedor |
+| 11-dic 03:15 | vendedor-real | Leer la web y dos resultados | Sí mandaría el video de las velas. Se atora con «2 minutos» (son 3 a 5), «agentes», «sin retoques» | Textos corregidos y desplegados |
+| 11-dic 03:15 | deskathon-judge | Recalificar | **59/110** (punta a punta 20, agentes 18, consumidor 11, originalidad 9, video 1, Deska 0) | Lo que más suma es de Saúl: grabar demo (+15 a +20) y cargar paneles en Deska (+10). Agente: README, diagrama, descripción, reporte versionado (hecho) |
