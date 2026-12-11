@@ -90,7 +90,7 @@ Estas decisiones se evalúan con el lote (`npm run eval -- --tag nombre`, cuesta
 | Regla | Dónde | Prueba |
 |---|---|---|
 | Ninguna cifra sale si el vendedor no la dijo; marca/modelo vistos pero no dichos no se publican; respuesta de modelo que no cumple el schema no se usa | `src/agent.mjs`, `src/llm.mjs` | `test/hechos.test.mjs`, `test/llm.test.mjs` |
-| Solo se sirve la versión aprobada vigente; «Cambiar algo» pide la llave del dueño; las respuestas no llevan diagnósticos | `server/index.mjs` | `test/servidor.test.mjs` |
+| Solo se sirve la versión aprobada vigente; «Cambiar algo» rechaza una llave de dueño equivocada (obligatoria solo con `PEV_OWNER_TOKEN=required`); las respuestas no llevan diagnósticos | `server/index.mjs` | `test/servidor.test.mjs` |
 | Tiempo máximo: el trabajo se cancela (peticiones, esperas, FFmpeg), no suelta su cupo mientras siga vivo y no escribe sobre uno nuevo; cada intento trabaja en su carpeta y se publica al terminar | `src/cancel.mjs`, `server/index.mjs` | `test/cancelacion.test.mjs`, `test/fiabilidad.test.mjs` |
 | Veo: un inicio con respuesta ambigua no se repite; una operación aceptada que se cancela aquí se anota como «puede seguir cobrándose» | `src/veo.mjs`, `src/vertex.mjs` | `test/cancelacion.test.mjs` |
 | `job.json` se guarda atómico y en orden; un fallo de escritura se informa; la cuota diaria se lee del disco al arrancar; foto limitada en píxeles; subidas simultáneas acotadas | `server/almacen.mjs`, `server/index.mjs` | `test/fiabilidad.test.mjs` |
