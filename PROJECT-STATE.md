@@ -47,6 +47,13 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - [x] Investigación (10-dic 20:30): `docs/investigacion-anuncios.md`. Propone 3 plantillas: oferta directa (lo que ya hacemos), demostración/antes-después, y presentador con avatar para servicios. UGC estimado US$0.20–0.70 por clip de 12 s con personajes ya hechos + lip-sync (precios publicados, sin probar). Cifras sin verificar a mano. Decisión de Saúl pendiente.
 - Ideas SIN decidir: sonido (sugerir música de la red social), tipos de anuncio (3 formatos), UGC con avatares ya hechos, servicios sin foto.
 
+## 10-dic 20:35
+- [x] Sugerencia de música al entregar (decisión de Saúl): el video sale sin sonido y la publicación trae «Ponle música al subirlo», con el dato de Meta (2.1× de probabilidad de quedar en el 20 % superior de intención de compra con voz + música; estudio exploratorio de Toluna, verificado en la página de Meta). Va en `result.sugerencias` y en `publicacion.txt`.
+- [x] Caso `samples/mac/` (foto CC0 de Wikimedia Commons + transcripción de la nota de voz libre). **Falta correrlo**: 1Password no autorizó (Touch ID venció dos veces).
+- Voz (decisión): no se construye botón de grabar con IA. En la web se usa el dictado del teclado del teléfono (gratis e inmediato). `src/transcribe.mjs` se queda como extra ya hecho (US$0.002–0.005 por nota), sin más trabajo.
+- [ ] Budget de 20 USD en Google Cloud: NO creado. Esta Mac no tiene `gcloud` (ni Homebrew) y hace falta que Saúl inicie sesión. Pendiente de que Saúl diga si lo instalo o lo crea en la consola.
+- [ ] UGC con avatar (Saúl lo quiere): primera prueba pendiente con Veo 3.1 (ya tenemos acceso; genera voz) antes de abrir cuenta con otro proveedor.
+
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
 - **Score del juez: 44/110 (19:06) → 49/110 (20:55).** Subió por agentes con rol, bitácora y verificación numérica. Lo que el juez NO contó y hay que cerrar: el render no usa el lugar que elige el director; Veo solo-fondo es script suelto; no hay caso con audio; `out/` no se versiona (el jurado no ve bitácora ni video: versionar un ejemplo).

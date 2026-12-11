@@ -120,9 +120,16 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
   const entregable = problems.length === 0 && fidelity.ok === true;
   if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
-  const result = { entregable, facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
+  // Sugerencias al entregar. Solo con fuente: nada de porcentajes inventados.
+  const sugerencias = [
+    ...(state.analysis.tips || []),
+    { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
+      why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
+      source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
+  ];
+  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
   await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
   await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
-  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n`);
+  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
   return result;
 }
