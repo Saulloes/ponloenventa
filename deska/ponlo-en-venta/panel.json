@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "ponlo-en-venta",
+  "name": "Ponlo en venta",
+  "version": "0.1.0",
+  "description": "Sube una foto o describe tu servicio y recibe un video vertical para Marketplace o WhatsApp, con el texto listo para publicar.",
+  "author": "Saúl López",
+  "icon": "icon.svg",
+  "color": "#e0662f",
+  "category": "media",
+  "permissions": ["clipboard-write"],
+  "network": ["ponloenventa.example"],
+  "sdk": 1,
+  "contributes": {
+    "panel": { "entry": "index.html", "scope": "workspace", "size": { "width": 420, "height": 680 } }
+  }
+}

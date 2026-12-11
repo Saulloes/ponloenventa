@@ -68,3 +68,15 @@ El vendedor y el precio del caso son ficticios.
 - `docs/deskathon-reglas.md`, `docs/investigacion-herramientas.md` — reglas del evento y estudio de herramientas similares
 
 `samples/velas/`: fotos reales de una vendedora de velas, usadas con su autorización.
+
+## Usarlo como producto (web para celular)
+- `npm start` levanta el servidor (`server/index.mjs`) y la web (`web/`): «Toma la foto» → «Cuéntame qué vendes» → «Tu video está listo».
+- `npm run start:fake` hace lo mismo sin llamar a ningún modelo (reproduce un resultado guardado), para ver la interfaz.
+- Variables en `.env.example`. En un servidor la llave llega por `VERTEX_API_KEY`; hay `Dockerfile` y `railway.json`.
+- Todo pasa por `runJob` (`src/job.mjs`): la web, el lote de pruebas y los scripts usan el mismo motor.
+
+## Lote de pruebas
+`node --env-file=.env scripts/eval.mjs --tag nombre` corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, hechos, fidelidad, precio correcto, tiempo y costo estimado). `--compare A B` compara dos corridas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
+
+## Dentro de Deska
+Dos community panels en `deska/` (el producto y sus acciones para otros agentes). Instalación y pruebas: `deska/README.md`. Validación local: `node scripts/check-deska.mjs`.

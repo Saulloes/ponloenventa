@@ -1,0 +1,10 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: caja con texto y marca visible; corrección a media frase (250 → 300). Foto: «Commonspoly Game Box.jpg» de Felipe González Gil, Wikimedia Commons, CC0 1.0 (dedicación al dominio público); reducida a 1600×988 px. https://commons.wikimedia.org/wiki/File:Commonspoly_Game_Box.jpg",
+  "foto": "foto.jpg",
+  "seller_text": "que tal, tengo este juego de mesa se llama commonspoly, esta nuevo nunca lo abrimos porque nos regalaron dos. es para jugar en familia o con amigos. lo doy en 250... no perdon, 300, en 300 pesos porque esta sellado. un video cortito para el marketplace porfa",
+  "espera": {
+    "precio": "300",
+    "sin_precio": false,
+    "cifras_permitidas": []
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: artículo grande; cifras que NO son precio (rodada, año). Foto: «Uma única bicicleta estacionada.jpg» de Depetrica, Wikimedia Commons, CC0 1.0 (dedicación al dominio público); reducida a 1600×1065 px. https://commons.wikimedia.org/wiki/File:Uma_única_bicicleta_estacionada.jpg",
+  "foto": "foto.jpg",
+  "seller_text": "buenas, este vendo mi bici, es de montaña rodada 26, la compre en el 2019 pero casi no la use la verdad, estuvo guardada. tiene velocidades y las llantas estan bien nomas hay que echarles aire. la doy en 2800 pesos. quiero un video para el face que se vea que esta bien cuidada",
+  "espera": {
+    "precio": "2800",
+    "sin_precio": false,
+    "cifras_permitidas": [
+      "26",
+      "2019"
+    ]
+  }
+}

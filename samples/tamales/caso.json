@@ -1,0 +1,12 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: comida casera (envuelta en aluminio, foto poco vistosa); cifra que no es precio (pedido mínimo). Foto: «Tamales oaxaqueños, Mazatlán, 27 de marzo de 2023 06.jpg» de El Nuevo Doge, Wikimedia Commons, CC0 1.0 (dedicación al dominio público); reducida a 1600×1162 px. https://commons.wikimedia.org/wiki/File:Tamales_oaxaqueños,_Mazatlán,_27_de_marzo_de_2023_06.jpg",
+  "foto": "foto.jpg",
+  "seller_text": "buenas tardes mire yo hago tamales oaxaqueños en hoja de platano, son de mole con pollo, los hago yo en mi casa todos los fines de semana. cuestan 25 pesos cada uno y el pedido minimo son 6. van envueltos en aluminio para que lleguen calientitos. quiero algo para mandar a mis grupos de whats, que se antoje",
+  "espera": {
+    "precio": "25",
+    "sin_precio": false,
+    "cifras_permitidas": [
+      "6"
+    ]
+  }
+}

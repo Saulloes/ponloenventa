@@ -1,12 +1,18 @@
 // Flujo completo: foto + lo que dijo el vendedor (texto o audio) → plan → MP4 + texto.
 // Cada etapa es un agente con un rol y deja una línea en la bitácora: qué hizo y por qué.
-//   oído → analista → director → verificador de hechos → escenógrafo → render → verificador de fidelidad
-import { mkdir, writeFile, access } from 'node:fs/promises';
+//   oído → analista → director → verificador de hechos → fotógrafo de estudio ⇄ verificador «mismo artículo»
+//        → camarógrafo (Veo anima la foto de estudio) ⇄ verificador → render
+// Respaldo (PEV_STUDIO=off, o si la foto de estudio no pasa dos veces): escenógrafo → recorte + composición → medición.
+import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
-import { analyze, plan as makePlan, checkFacts } from './agent.mjs';
+import { analyze, plan as makePlan, checkFacts, secondPrices } from './agent.mjs';
 import { cutout } from './cutout.mjs';
-import { render } from './render.mjs';
-import { checkCutout, checkFrame } from './fidelity.mjs';
+import { render, renderStudio } from './render.mjs';
+import { checkCutout, checkFrame, checkSameItem, sameItemSummary } from './fidelity.mjs';
+import { makeStudio } from './studio.mjs';
+import { llmCost, veoCost } from './costs.mjs';
+import { spawn } from 'node:child_process';
+import ffmpegPath from 'ffmpeg-static';
 import { transcribe } from './transcribe.mjs';
 import { animate } from './veo.mjs';
 
@@ -14,22 +20,24 @@ export const AGENTES = {
   oido: 'Oído: convierte el audio del vendedor en texto, tal como lo dijo',
   analista: 'Analista: mira la foto y separa lo que SE VE de lo que el vendedor DIJO',
   director: 'Director: decide el video (orden, encuadres, lugar, textos) y lo explica',
-  escenografo: 'Escenógrafo: genera el lugar vacío donde se verá el artículo (nunca toca el artículo)',
+  estudio: 'Fotógrafo de estudio: rehace la foto casera como foto de anuncio, con el mismo artículo en el lugar que eligió el director',
+  camarografo: 'Camarógrafo: anima la foto de estudio con un movimiento lento de cámara (el artículo no se mueve)',
+  escenografo: 'Escenógrafo (respaldo): genera el lugar vacío donde se coloca el recorte del artículo (nunca toca el artículo)',
   hechos: 'Verificador de hechos: rechaza cualquier cifra que el vendedor no confirmó',
-  render: 'Render: arma el video con los píxeles reales del artículo',
-  fidelidad: 'Verificador de fidelidad: mide que el artículo del video sea el de la foto',
+  render: 'Render: arma el video (imagen verificada + rótulos) con herramientas deterministas',
+  fidelidad: 'Verificador de fidelidad: compara contra la foto ORIGINAL, con medición y con revisión de detalles, que sea el mismo artículo',
 };
-const nota = (state, agente, hizo, porque, extra = {}) => state.bitacora.push({ agente, rol: AGENTES[agente], hizo, porque, ...extra });
+const nota = (state, agente, hizo, porque, extra = {}) => { const n = { agente, rol: AGENTES[agente], hizo, porque, ...extra }; state.bitacora.push(n); state.onNote?.(n); };
 
 // Paso 1: escuchar (si hay audio), ver la foto y entender lo dicho. Sin preguntas: lo que falta se sugiere.
-export async function start({ imagePath, sellerText, audioPath, workDir, log = () => {} }) {
+export async function start({ imagePath, sellerText, audioPath, workDir, log = () => {}, onNote }) {
   await mkdir(workDir, { recursive: true });
-  const state = { imagePath, sellerText, workDir, trace: [], bitacora: [] };
+  const state = { imagePath, sellerText, workDir, trace: [], bitacora: [], onNote };
   if (audioPath) {
     log('Escuchando tu audio…');
     const t = await transcribe(audioPath);
     state.sellerText = sellerText = t.text;
-    state.trace.push({ label: 'oído', ms: t.ms, model: t.model, usage: t.usage });
+    state.trace.push({ label: 'oído', ms: t.ms, model: t.model, usage: t.usage, cost_usd: llmCost(t) });
     nota(state, 'oido', `Transcribí el audio: «${t.text.slice(0, 140)}${t.text.length > 140 ? '…' : ''}»`, 'El vendedor habla; no tiene que escribir ni saber pedirle cosas a una IA.', { ms: t.ms });
   }
   log('Viendo tu foto…');
@@ -38,7 +46,7 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
     cutout(imagePath, path.join(workDir, 'cutout.png'), { maxSide: 3200 }),
   ]);
   Object.assign(state, { analysis: a.data, cutout: cut });
-  state.trace.push({ ...a.meta, label: 'analista' }, { label: 'recorte', ms: cut.ms, method: cut.method, cost_usd: 0 });
+  state.trace.push({ ...a.meta, label: 'analista', cost_usd: llmCost(a.meta) }, { label: 'recorte', ms: cut.ms, method: cut.method, cost_usd: 0 });
   const d = a.data;
   nota(state, 'analista', `Vi: ${d.item_name_guess}. El vendedor dijo ${d.seller_facts.length} hechos${d.seller_wishes?.length ? ` y pidió: ${d.seller_wishes.join('; ')}` : ''}.${d.tips?.length ? ` Sugerí: ${d.tips.map((t) => t.tip).join('; ')}.` : ''}`,
     'Solo lo que el vendedor dijo cuenta como dato de venta; lo que solo se ve sirve para encuadrar.', { ms: a.meta.ms });
@@ -57,8 +65,10 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   const facts = [...state.analysis.seller_facts];
   log('Decidiendo cómo presentarlo…');
   let p = planOverride ? { data: planOverride, meta: { label: 'director (plan reusado)', ms: 0 } } : await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts });
-  let problems = checkFacts(p.data, facts);
-  state.trace.push({ ...p.meta, label: p.meta.label === 'plan' ? 'director' : p.meta.label });
+  // Dos precios para lo mismo («400 o lo menos 350»): se publica el primero; el segundo queda vetado para el verificador.
+  const banned = secondPrices(state.sellerText);
+  let problems = checkFacts(p.data, facts, { banned });
+  state.trace.push({ ...p.meta, label: p.meta.label === 'plan' ? 'director' : p.meta.label, cost_usd: planOverride ? 0 : llmCost(p.meta) });
   let rechazos = 0;
   if (problems.length && !planOverride) {
     rechazos = problems.length;
@@ -66,12 +76,13 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
     nota(state, 'hechos', `Rechacé el plan: usaba cifras que el vendedor no dio (${problems.map((x) => x.number).join(', ')}). Se lo regresé al director.`, 'Un dato inventado en un anuncio es un reclamo seguro.', { ok: false });
     log('Revisando que no haya datos inventados…');
     p = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
-    problems = checkFacts(p.data, facts);
-    state.trace.push({ ...p.meta, label: 'director (2.º intento)' });
+    problems = checkFacts(p.data, facts, { banned });
+    state.trace.push({ ...p.meta, label: 'director (2.º intento)', cost_usd: llmCost(p.meta) });
   }
   nota(state, 'director', `${p.data.scenes.length} escenas (${p.data.scenes.map((s) => s.type).join(' → ')})${p.data.scene ? `; lugar: ${p.data.scene.setting}` : ''}.`, p.data.decisions.join(' '), { ms: p.meta.ms });
   nota(state, 'hechos', problems.length ? `Quedaron cifras sin confirmar: ${problems.map((x) => x.number).join(', ')}.` : `Todas las cifras del video y de la publicación están en lo que dijo el vendedor${rechazos ? ' (después de 1 corrección)' : ''}.`,
     'Regla: ningún número sale si el vendedor no lo dijo.', { ok: problems.length === 0 });
+  if (banned.length) nota(state, 'hechos', `El vendedor dio dos precios; se publica el primero y el otro (${banned.join(', ')}) no aparece en ningún lado.`, 'Regla del producto: con dos precios se publica el primero; no se adivina ni se promedia.', { ok: !problems.some((x) => banned.includes(x.number.replace(/[.,]$/, '').replace(/,/g, ''))) });
 
   // El precio que dio el vendedor nunca debe faltar en la publicación (una vez el director lo omitió).
   const precio = (p.data.price_label || '').match(/\d[\d,.]*/)?.[0];
@@ -80,6 +91,38 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
     nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
   }
 
+  // Camino principal: foto de estudio verificada. Si está apagado (PEV_STUDIO=off) o no pasa la revisión, respaldo.
+  let out = null;
+  if (process.env.PEV_STUDIO === 'off') nota(state, 'estudio', 'Foto de estudio apagada: uso el respaldo (recorte de la foto real sobre el lugar).', 'PEV_STUDIO=off.');
+  else {
+    try { out = await studioPath(state, p, { log, reuse: reusePlate }); }
+    catch (e) { nota(state, 'estudio', 'El camino de foto de estudio falló; uso el respaldo.', `Motivo: ${e.message.slice(0, 160)}`, { ok: false }); }
+  }
+  const respaldo = !out;
+  if (respaldo) out = await legacyPath(state, p, { log, reusePlate });
+  const { video, fidelity } = out;
+  fidelity.respaldo = respaldo;
+
+  // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
+  const entregable = problems.length === 0 && fidelity.ok === true;
+  if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
+  // Sugerencias al entregar. Solo con fuente: nada de porcentajes inventados.
+  const sugerencias = [
+    ...(state.analysis.tips || []),
+    { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
+      why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
+      source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
+  ];
+  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
+  await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
+  await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
+  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
+  return result;
+}
+
+// RESPALDO: el camino anterior. Escenógrafo (lugar vacío con Veo) + recorte del artículo compuesto encima + medición.
+// Los píxeles del artículo son los de la foto; se ve menos integrado, pero no depende de que un modelo lo respete.
+async function legacyPath(state, p, { log, reusePlate }) {
   // Escenógrafo: el lugar que eligió el director, generado VACÍO. El artículo real se coloca encima en el render.
   // Si falla o está apagado (PEV_SCENE=off), se usa el fondo liso.
   let plate;
@@ -89,11 +132,11 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
     const cached = reusePlate && (await access(platePath).then(() => true, () => false));
     try {
       log('Preparando el lugar…');
-      const v = cached ? { ms: 0 } : await animate({ tier: process.env.PEV_SCENE_TIER || 'lite', seconds: 4, outPath: platePath,
+      const v = cached ? { ms: 0 } : await animate({ tier: process.env.PEV_SCENE_TIER || 'lite', seconds: 4, outPath: platePath, loc: VEO_LOC,
         prompt: `${sc.veo_prompt} Locked-off static camera, no camera movement. The center of the surface is completely empty: no objects, no products, no text, no people, no hands.`,
         negative: 'objects on the surface, any product or item, text, letters, watermark, people, hands, camera movement, zoom' });
       plate = platePath;
-      state.trace.push({ label: 'escenógrafo', ms: v.ms, method: cached ? 'lugar reusado' : 'Veo (solo fondo)' });
+      state.trace.push({ label: 'escenógrafo', ms: v.ms, method: cached ? 'lugar reusado' : 'Veo (solo fondo)', model: v.model, cost_usd: cached ? 0 : veoCost({ tier: process.env.PEV_SCENE_TIER || 'lite', seconds: 4 }) });
       nota(state, 'escenografo', `Preparé el lugar: ${sc.setting}${cached ? ' (reusado)' : ''}.`, 'El modelo de video solo hace el escenario vacío. El artículo no pasa por él, así que no lo puede cambiar.', { ms: v.ms });
     } catch (e) {
       state.trace.push({ label: 'escenógrafo', ms: 0, method: 'falló: fondo liso' });
@@ -117,19 +160,109 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   nota(state, 'fidelidad', fidelity.error ? `No pude medir: ${fidelity.error}` : `Proporción del artículo: foto ${fidelity.ref_ratio} → video ${fidelity.video_ratio} (${fidelity.change_pct > 0 ? '+' : ''}${fidelity.change_pct}%). ${fidelity.ok ? 'Es el mismo artículo.' : 'CAMBIÓ: este video no se entrega así.'}`,
     `Medición, no opinión: tolerancia ±${fidelity.tolerance_pct ?? 8}%. Un modelo de video ya nos alargó un vaso 22% y el juez visual no lo vio.`, { ok: fidelity.ok, ms: fidelity.ms });
 
-  // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
-  const entregable = problems.length === 0 && fidelity.ok === true;
-  if (!entregable) nota(state, fidelity.ok ? 'hechos' : 'fidelidad', 'Detuve la entrega: el video no pasó la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato o un artículo que no es el del vendedor.', { ok: false });
-  // Sugerencias al entregar. Solo con fuente: nada de porcentajes inventados.
-  const sugerencias = [
-    ...(state.analysis.tips || []),
-    { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
-      why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
-      source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
-  ];
-  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0, problems }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
-  await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
-  await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
-  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
-  return result;
+  return { video, fidelity: { ...fidelity, mode: 'recorte' } };
+}
+
+const VEO_LOC = process.env.PEV_VEO_LOC || 'us-central1'; // región de Vertex para Veo
+const frameAt = (videoPath, at, out) => new Promise((res, rej) => { const c = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(at), '-i', videoPath, '-frames:v', '1', '-q:v', '2', out]); c.on('close', (x) => (x ? rej(new Error('ffmpeg ' + x)) : res(out))); });
+const exists = (f) => access(f).then(() => true, () => false);
+
+// CAMINO PRINCIPAL: foto de estudio del MISMO artículo (verificada contra la foto original), animada por Veo (verificado otra vez).
+// Devuelve null si la foto de estudio no pasó en dos intentos: entonces toca el respaldo.
+async function studioPath(state, p, { log, reuse }) {
+  const dir = path.join(state.workDir, 'estudio');
+  const saved = path.join(dir, 'estudio.json');
+  let st = reuse && (await exists(saved)) ? JSON.parse(await readFile(saved, 'utf8')) : null;
+  if (st && !st.image) st = null; // una foto rechazada no se reusa: se vuelve a intentar
+  if (st?.image) nota(state, 'estudio', `Reusé la foto de estudio ya verificada (${p.data.scene?.setting || 'lugar del director'}).`, 'Repetición determinista: no se vuelve a generar ni a cobrar.');
+  else if (!st) {
+    st = { attempts: [] };
+    for (let attempt = 1; attempt <= 2 && !st.image; attempt++) {
+      log(attempt === 1 ? 'Tomando la foto de estudio…' : 'Repitiendo la foto de estudio…');
+      let img;
+      try { img = await makeStudio({ imagePath: state.imagePath, plan: p.data, workDir: dir, attempt }); }
+      catch (e) {
+        state.trace.push({ label: `fotógrafo de estudio (${attempt}.º intento)`, ms: 0, method: 'falló', cost_usd: e.cost_usd || 0 });
+        nota(state, 'estudio', `No pude hacer la foto de estudio (intento ${attempt}).`, `Motivo: ${e.message.slice(0, 140)}`, { ok: false });
+        st.attempts.push({ attempt, error: e.message.slice(0, 200) });
+        continue;
+      }
+      state.trace.push({ label: `fotógrafo de estudio${attempt > 1 ? ' (2.º intento)' : ''}`, ms: img.ms, model: img.model, cost_usd: img.cost_usd });
+      nota(state, 'estudio', `Hice la foto de estudio${attempt > 1 ? ' otra vez, con instrucciones más estrictas' : ''}: ${p.data.scene?.setting || 'fondo limpio'}, mismo ángulo que la foto, con espacio arriba y abajo para los rótulos.`,
+        'El recorte pegado sobre un fondo se ve pegado. Aquí el artículo queda con la luz y la sombra del lugar; por eso lo que sale se revisa contra la foto original antes de usarse.', { ms: img.ms });
+      log('Revisando que sea tu mismo artículo…');
+      const c = await checkSameItem({ originalPath: state.imagePath, candidatePath: img.path, workDir: dir, name: `revision_${attempt}`, originalCutout: state.cutout });
+      state.trace.push({ label: `fidelidad: foto de estudio${attempt > 1 ? ' (2.º intento)' : ''}`, ms: c.ms, model: c.model, method: 'proporción + silueta + juez de detalles', cost_usd: c.cost_usd });
+      nota(state, 'fidelidad', `Foto de estudio ${attempt}/2 contra la foto original: ${sameItemSummary(c)}. ${c.ok ? 'Es el mismo artículo: pasa.' : attempt === 1 ? 'NO pasa: pedí repetirla.' : 'NO pasa otra vez: se usa el respaldo (recorte de la foto real).'}`,
+        'Dos revisiones independientes y las dos tienen que pasar: la medición ve lo que el ojo perdona (un envase más alto) y el juez ve lo que la medición no (un logo o un texto cambiado).', { ok: c.ok, ms: c.ms });
+      st.attempts.push({ attempt, path: img.path, ok: c.ok, numeric: c.numeric, visual: c.visual });
+      if (c.ok) { st.image = img.path; st.raw = img.rawPath; st.check = { numeric: c.numeric, visual: c.visual }; }
+    }
+    await mkdir(dir, { recursive: true });
+    await writeFile(saved, JSON.stringify(st, null, 2));
+  }
+  if (!st.image) return null;
+
+  // Camarógrafo: Veo anima la foto verificada. El clip se revisa en varios momentos: un modelo de video puede girar o
+  // deformar el artículo a la mitad y devolverlo a su lugar al final (pasó con una laptop), así que un solo cuadro no basta.
+  const clipPath = path.join(dir, 'hero.mp4');
+  let hero = null, clipCheck = null;
+  const big = (st.check.numeric.candidate_box?.w || 0) > 0.72; // si el artículo ya llena el cuadro, acercarse lo cortaría
+  const verifyClip = async () => {
+    log('Revisando que el movimiento no lo haya cambiado…');
+    const t0 = Date.now(), mids = [];
+    for (const at of [1.0, 2.0, 3.0]) {
+      const f = await frameAt(clipPath, at, path.join(dir, `hero_${at.toFixed(1)}s.jpg`));
+      const m = await checkSameItem({ originalPath: state.imagePath, candidatePath: f, workDir: dir, name: `revision_clip_${at.toFixed(1)}s`, originalCutout: state.cutout, onlyMeasure: true });
+      mids.push({ at, ok: m.ok, change_pct: m.numeric.change_pct, silhouette_iou: m.numeric.silhouette_iou, problems: m.numeric.problems });
+      if (!m.ok) break; // con un cuadro malo basta
+    }
+    const bad = mids.find((m) => !m.ok);
+    const medios = mids.map((m) => `${m.at} s: ${m.change_pct > 0 ? '+' : ''}${m.change_pct} % / silueta ${Math.round((m.silhouette_iou || 0) * 100)} %`).join(', ');
+    if (bad) {
+      state.trace.push({ label: 'fidelidad: clip', ms: Date.now() - t0, method: 'cuadros intermedios: proporción + silueta', cost_usd: 0 });
+      nota(state, 'fidelidad', `Clip contra la foto original, cuadro por cuadro (${medios}). En el segundo ${bad.at} el artículo CAMBIÓ (${bad.problems.join('; ')}): descarté el clip y usé la foto de estudio fija con movimiento de cámara hecho sin modelo.`,
+        'Los modelos de video a veces giran o deforman el artículo a la mitad del clip; por eso se mide en varios momentos, no solo al final.', { ok: false, ms: Date.now() - t0 });
+      return { ok: false, frames: mids };
+    }
+    const frame = await frameAt(clipPath, 3.7, path.join(dir, 'hero_final.jpg'));
+    const c = await checkSameItem({ originalPath: state.imagePath, candidatePath: frame, workDir: dir, name: 'revision_clip', effort: 'low', originalCutout: state.cutout });
+    state.trace.push({ label: 'fidelidad: clip', ms: Date.now() - t0, model: c.model, method: '3 cuadros intermedios (proporción + silueta) + cuadro final (medición + juez de detalles)', cost_usd: c.cost_usd });
+    nota(state, 'fidelidad', `Clip contra la foto original. Cuadros intermedios (${medios}): sin cambio. Cuadro final: ${sameItemSummary(c)}. ${c.ok ? 'El artículo no cambió: se usa el clip.' : 'CAMBIÓ: descarté el clip y usé la foto de estudio fija con movimiento de cámara hecho sin modelo.'}`,
+      'Los modelos de video a veces giran o deforman el artículo a la mitad del clip; por eso se mide en varios momentos y el final además pasa por el juez de detalles.', { ok: c.ok, ms: Date.now() - t0 });
+    return { ok: c.ok, frames: mids, numeric: c.numeric, visual: c.visual };
+  };
+  if (reuse && st.clip && (await exists(clipPath))) {
+    nota(state, 'camarografo', 'Reusé el clip ya generado (no se vuelve a cobrar); se revisa otra vez.', 'Repetición determinista.');
+    clipCheck = await verifyClip();
+    if (clipCheck.ok) hero = clipPath;
+  } else if (reuse && st.clip) { clipCheck = st.clip; nota(state, 'camarografo', 'Reusé la decisión anterior: imagen fija con movimiento de cámara.', 'Repetición determinista.'); }
+  else if (process.env.PEV_STUDIO_CLIP === 'off') nota(state, 'camarografo', 'Clip generativo apagado: la foto de estudio lleva un acercamiento hecho sin modelo.', 'PEV_STUDIO_CLIP=off.');
+  else {
+    try {
+      log('Dándole movimiento…');
+      const v = await animate({ tier: 'fast', seconds: 4, imagePath: st.image, outPath: clipPath, loc: VEO_LOC,
+        prompt: `${big ? 'Very slow, smooth, steady sideways camera drift of a few centimeters, with no zoom and no push-in; the whole product stays inside the frame.' : 'Very slow, smooth, steady camera push-in toward the product; the whole product stays inside the frame.'} The product is a rigid, completely static object, seen from the same side during the whole shot: it does not move, rotate, turn, fold, open, close, switch on, or change shape, proportions, color, markings or text. The camera does not orbit around it. Everything stays exactly as in the first frame; only soft ambient light in the background shimmers gently. Nothing is added to the scene. No text.`,
+        negative: 'text, captions, logo, watermark, object morphing, product moving, product rotating, product turning, product folding, product changing, orbit shot, new objects, hands, people, fast camera, shaky camera, cuts, transitions' });
+      state.trace.push({ label: 'camarógrafo', ms: v.ms, model: v.model, method: 'Veo 3.1 Fast, 4 s, sin audio', cost_usd: veoCost({ tier: 'fast', seconds: 4 }) });
+      nota(state, 'camarografo', `Animé la foto de estudio: 4 s de ${big ? 'desplazamiento lateral lento (el artículo ya llena el cuadro)' : 'acercamiento lento'}, artículo quieto.`, 'Un video detiene más que una foto. El modelo de video parte de la imagen ya verificada y solo mueve la cámara.', { ms: v.ms });
+      clipCheck = await verifyClip();
+      if (clipCheck.ok) hero = clipPath;
+    } catch (e) {
+      state.trace.push({ label: 'camarógrafo', ms: 0, method: 'falló: imagen fija', cost_usd: 0 });
+      nota(state, 'camarografo', 'No pude animar la foto; usé la foto de estudio fija con movimiento de cámara hecho sin modelo.', `Motivo: ${e.message.slice(0, 140)}`, { ok: false });
+      clipCheck = { ok: false, error: e.message.slice(0, 200) };
+    }
+  }
+  if (clipCheck) { st.clip = clipCheck; await writeFile(saved, JSON.stringify(st, null, 2)); }
+
+  log('Armando tu video…');
+  const video = await renderStudio({ plan: p.data, studioPath: st.raw && (await exists(st.raw)) ? st.raw : st.image, heroClip: hero, itemBox: st.check.numeric.candidate_box, workDir: path.join(state.workDir, 'render'), outPath: path.join(state.workDir, 'video.mp4') });
+  state.trace.push({ label: 'render', ms: video.ms, method: 'sharp + ffmpeg', cost_usd: 0 });
+  nota(state, 'render', `Video de ${video.duration.toFixed(1)} s, ${video.width}×${video.height}: ${video.scenes.map((x) => x.type).join(' → ')}. Primera escena: ${hero ? 'clip verificado' : video.hero}.`,
+    'Los rótulos van sobre la misma foto de estudio (desenfocada donde hay que leer): un solo ambiente de principio a fin, sin recortes flotando. Máximo 3 datos y el precio grande al cierre.', { ms: video.ms });
+  const n = st.check.numeric;
+  const fidelity = { ok: true, mode: 'estudio', ref_ratio: n.ref_ratio, video_ratio: (hero && clipCheck?.numeric?.cand_ratio) || n.cand_ratio, change_pct: (hero && clipCheck?.numeric?.change_pct) ?? n.change_pct, tolerance_pct: n.tolerance_pct,
+    studio: { attempts: st.attempts?.length || 1, ...st.check }, clip: clipCheck, hero: hero ? 'clip' : 'imagen fija' };
+  return { video, fidelity };
 }

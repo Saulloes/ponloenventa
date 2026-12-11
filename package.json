@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "Foto + lo que vendes → video listo para Marketplace",
   "scripts": {
+    "start": "node server/index.mjs",
+    "start:fake": "PEV_FAKE=1 node server/index.mjs",
     "demo": "node --env-file-if-exists=.env scripts/demo.mjs"
   },
   "keywords": [],

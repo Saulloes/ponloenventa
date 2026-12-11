@@ -1,0 +1,81 @@
+/* Todos los colores salen de las variables de tema de Deska (claro, oscuro y cualquier acento).
+   Los valores de respaldo son colores del sistema, por si la página se abre fuera de Deska. */
+:root { color-scheme: dark light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--deska-bg, Canvas);
+  color: var(--deska-text, CanvasText);
+  font: 13px/1.45 var(--deska-font-ui, system-ui, sans-serif);
+}
+main { padding: 14px; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+section { display: flex; flex-direction: column; gap: 10px; }
+h1 { font-size: 17px; margin: 0; }
+h2 { font-size: 13px; margin: 8px 0 0; }
+p { margin: 0; }
+.sub, .pista { color: var(--deska-text-secondary, GrayText); }
+.pista { font-size: 12px; }
+.etiqueta { font-weight: 600; }
+.aviso, .tarjeta, .zona-foto, .texto-bloque {
+  background: var(--deska-surface, Field);
+  border: 1px solid var(--deska-border, GrayText);
+  border-radius: var(--deska-radius, 10px);
+  padding: 10px;
+}
+.aviso { border-color: var(--deska-danger, red); }
+.error { color: var(--deska-danger, red); }
+.zona-foto { display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center; border-style: dashed; }
+.zona-foto.sobre { border-color: var(--deska-accent, Highlight); }
+.zona-foto.apagada { opacity: 1; color: var(--deska-text-tertiary, GrayText); }
+.zona-foto img { max-width: 100%; max-height: 180px; border-radius: var(--deska-radius-small, 6px); }
+.fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.casilla { display: flex; gap: 6px; align-items: center; }
+textarea, input[type="text"] {
+  width: 100%;
+  color: var(--deska-text, FieldText);
+  background: var(--deska-surface, Field);
+  border: 1px solid var(--deska-border, GrayText);
+  border-radius: var(--deska-radius-small, 6px);
+  padding: 8px;
+  font: inherit;
+  resize: vertical;
+}
+textarea::placeholder, input::placeholder { color: var(--deska-text-tertiary, GrayText); }
+.boton, .chip, .boton-texto {
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--deska-radius-small, 6px);
+  border: 1px solid var(--deska-border, GrayText);
+  background: var(--deska-surface, ButtonFace);
+  color: var(--deska-text, ButtonText);
+  padding: 7px 12px;
+}
+.boton.primario {
+  background: var(--deska-accent, Highlight);
+  color: var(--deska-on-accent, HighlightText);
+  border-color: transparent;
+  font-weight: 600;
+}
+.boton.ancho { width: 100%; padding: 10px 12px; }
+.boton:disabled { cursor: default; color: var(--deska-text-tertiary, GrayText); background: var(--deska-surface, ButtonFace); }
+.boton-texto { border-color: transparent; background: transparent; color: var(--deska-text-secondary, GrayText); padding: 7px 6px; text-decoration: underline; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 10px; font-size: 12px; border-radius: 999px; }
+:focus-visible { outline: 2px solid var(--deska-focus, Highlight); outline-offset: 1px; }
+.oculto-visual { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.extra summary { cursor: pointer; color: var(--deska-text-secondary, GrayText); }
+.extra > *:not(summary) { margin-top: 6px; }
+video { width: 100%; max-height: 420px; background: var(--deska-surface, Field); border-radius: var(--deska-radius, 10px); }
+.pasos { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.pasos .nota { color: var(--deska-text-secondary, GrayText); }
+.pasos .rol { color: var(--deska-text, CanvasText); font-weight: 600; }
+.pasos .bien { color: var(--deska-success, green); }
+.pasos .mal { color: var(--deska-danger, red); }
+.lista { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.texto-bloque { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.texto-bloque .encabezado { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.texto-bloque .contenido { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.texto-bloque .boton { padding: 3px 10px; font-size: 12px; }
+.detalle { color: var(--deska-text-secondary, GrayText); }
+.bien { color: var(--deska-success, green); }

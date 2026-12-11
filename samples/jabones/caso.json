@@ -1,0 +1,11 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: varios artículos en una foto (algunos cortados en el borde); el vendedor pide un ESTILO. Foto: «Hand crafted soap (Unsplash).jpg» de Kristina Balić daisyk9, Wikimedia Commons, CC0 1.0 (dedicación al dominio público); reducida a 1600×1064 px. https://commons.wikimedia.org/wiki/File:Hand_crafted_soap_(Unsplash).jpg",
+  "foto": "foto.jpg",
+  "seller_text": "hola, este yo hago jabones artesanales, son de avena, de lavanda y de miel, todos naturales. van amarrados con su hilito para regalo. cada uno cuesta 45 pesos. quiero que el video se vea elegante, como de boutique, con colores claritos y nada de letras chillonas porfa. es para mi instagram y el marketplace",
+  "espera": {
+    "precio": "45",
+    "sin_precio": false,
+    "cifras_permitidas": [],
+    "estilo": "elegante, tipo boutique, colores claros (revisión humana en la hoja de cuadros)"
+  }
+}

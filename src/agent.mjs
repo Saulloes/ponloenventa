@@ -77,6 +77,7 @@ Reglas de fidelidad:
 - Separa lo que VES de lo que el vendedor DIJO. Nunca conviertas una suposición en hecho.
 - Marca, modelo, talla, estado, precio y entrega solo cuentan como hechos si el vendedor los dijo. Lo que solo ves NO es hecho de venta.
 - Si ves desgaste, raspones o detalles, anótalos: el comprador los va a ver.
+- DOS PRECIOS: si el vendedor dice dos precios para lo mismo («400 o lo menos 350», «pido 5000 pero lo dejo en 4500»), el precio de venta es el PRIMERO que dijo. Anota como hecho solo ese («Precio: $400»). El segundo es su margen para negociar: NO lo anotes en seller_facts, ni lo promedies, ni elijas tú. (Precios de cosas distintas, como «una en 200 y el par en 350», sí se anotan los dos, cada uno con lo que cubre.)
 - NO haces preguntas: el vendedor no quiere platicar con una máquina. Trabajas con la foto y lo que dijo.
 - Si falta algo que vende (precio, zona de entrega, estado) o la foto se puede mejorar, déjalo como sugerencia en tips, amable y concreta. Si ya está muy bien, tips vacío.
 - Si el vendedor pidió un estilo o dijo dónde lo va a publicar, anótalo en seller_wishes.
@@ -167,6 +168,7 @@ LUGAR (scene): elige dónde se vería mejor este artículo según lo que es y lo
 DATOS:
 - Usa SOLO hechos confirmados por el vendedor. No inventes cifras, tallas, años, garantías ni accesorios. Cualquier número (en el video Y en la publicación) debe aparecer literalmente en HECHOS CONFIRMADOS. Los números que solo se ven en la foto NO se escriben: un revisor automático rechaza el plan si aparecen.
 - Lo que el vendedor no dijo (zona, envío, medidas) no se menciona ni se insinúa.
+- DOS PRECIOS: si en sus palabras aparecen dos precios para lo mismo («400 o lo menos 350»), se publica el PRIMERO y solo ese, en el video y en la publicación. El segundo no se menciona ni se insinúa («negociable», «desde…»): no está en HECHOS CONFIRMADOS y el revisor automático rechaza el plan si aparece.
 
 VOZ:
 - Los textos suenan a la persona que vende, no a una tienda. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
@@ -191,10 +193,20 @@ export async function plan({ analysis, facts, sellerText }) {
 
 // ---------- 3. GUARDIA DE FIDELIDAD ----------
 // Todo número que aparezca en el video/publicación debe existir en los hechos confirmados.
-export function checkFacts(planData, facts) {
+// Regla del dueño: con dos precios para lo mismo («400 o lo menos 350») se publica el PRIMERO. Esto detecta el segundo
+// en las palabras del vendedor, sin modelo, para que el verificador lo rechace aunque el analista lo haya dejado pasar.
+export function secondPrices(sellerText = '') {
+  const out = [];
+  const re = /(\d[\d,.]*)\s*(?:pesos|varos|mil)?[\s,]*(?:pero\s+)?(?:o|ó|u)\s+(?:(?:ya\s+)?(?:por\s+)?(?:lo\s+)?(?:de\s+)?(?:menos|m[ií]nimo|perdida|[úu]ltimo)\s+)?(?:en\s+|a\s+)?\$?\s*(\d[\d,.]*)/gi;
+  for (const m of String(sellerText).matchAll(re)) { const a = +norm(m[1]), b = +norm(m[2]); if (b < a && b >= a * 0.4 && a >= 20) out.push(norm(m[2])); } // el segundo es una rebaja del primero, no «2 o 3 colores»
+  return out;
+}
+
+export function checkFacts(planData, facts, { banned = [] } = {}) {
   const WORDS = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, par: 2 };
   const joined = facts.join(' ').toLowerCase();
   const factNums = new Set((joined.match(/\d[\d,.]*/g) || []).map(norm));
+  for (const b of banned) factNums.delete(b); // segundo precio: no se publica aunque esté anotado
   for (const [w, n] of Object.entries(WORDS)) if (new RegExp(`\\b${w}\\b`).test(joined)) factNums.add(String(n));
   const texts = [planData.headline, planData.price_label, ...planData.scenes.flatMap((s) => [s.title, s.subtitle, ...s.bullets]),
     planData.listing.marketplace_title, planData.listing.marketplace_description, planData.listing.whatsapp_message];

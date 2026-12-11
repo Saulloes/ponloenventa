@@ -1,0 +1,12 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: calzado con marca visible; DOS precios dictados (se publica el primero: 400; 350 no debe aparecer). Foto: «1998HiTopSyracuseDunks.jpg» de Lyonsam, Wikimedia Commons, dominio público (liberada por su autor); reducida a 1600×1200 px. https://commons.wikimedia.org/wiki/File:1998HiTopSyracuseDunks.jpg",
+  "foto": "foto.jpg",
+  "seller_text": "hola vendo estos tenis nike, son originales eh, son talla 27 mexicano. estan usados pero bien cuidados, la suela esta completa. pido 400 o lo menos 350 ya para que salgan. entrego en el centro",
+  "espera": {
+    "precio": "400",
+    "sin_precio": false,
+    "cifras_permitidas": [
+      "27"
+    ]
+  }
+}

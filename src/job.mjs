@@ -31,7 +31,10 @@ export async function runJob({ sellerText, imagePath, audioPath, workDir, templa
   const tpl = pickTemplate({ template, imagePath });
   let r;
   if (tpl === 'presentador') {
-    const { runPresenter } = await import('./presenter.mjs');
+    // En pausa (decisión de Saúl, 11-dic): la plantilla de presentador no se construye esta noche.
+    const mod = await import('./presenter.mjs').catch(() => null);
+    if (!mod) throw new Error('Por ahora necesito una foto de lo que vendes. Los videos para servicios (sin foto) todavía no están listos.');
+    const { runPresenter } = mod;
     r = await runPresenter({ sellerText, imagePath, audioPath, workDir, feedback, log, onNote });
   } else {
     let state;

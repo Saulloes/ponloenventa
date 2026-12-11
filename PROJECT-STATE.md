@@ -76,7 +76,17 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Personajes: únicos por cliente (decisión de Saúl). El molde solo fija estructura (encuadre, formalidad, lugar).
 - Gasto real: no se pudo leer Billing desde esta sesión (sin `gcloud`; Chrome no conectado).
 
-## Siguiente (10-dic 21:45, acordado con Saúl)
+## Noche del 11-dic (detalle hora por hora en docs/bitacora-noche.md)
+- [x] `src/job.mjs`: `runJob` es el único punto de entrada (web, lote y scripts).
+- [x] Imagen de estudio integrada (`src/studio.mjs`) con verificador «mismo artículo» (`checkSameItem`: proporción ±8 % + silueta ≥ 80 % + juez Gemini), un reintento y respaldo a recorte + composición. `PEV_STUDIO=off` fuerza el respaldo. Primeras pruebas: vela con clip de Veo verificado; Mac con foto de estudio fija (el clip giraba la laptop y se descartó); raquetas en respaldo (la foto de estudio se rechazó dos veces). ~150 s y US$0.55–0.75 por video (estimado, `src/costs.mjs`).
+- [x] Dos precios → se publica el primero (`secondPrices` en `src/agent.mjs`). Sin probar de punta a punta hasta el lote.
+- [x] Servidor + web de celular (`server/`, `web/`): 3 pantallas, cola con consulta de estado, «Mandar por WhatsApp», «Cambiar algo», código de acceso y tope diario opcionales, modo simulado `npm run start:fake`. Una prueba real: listo en 73 s. Sin probar en teléfono real ni la instalación como app. `Dockerfile` y `railway.json` sin construir (no hay Docker aquí).
+- [x] Paneles de Deska (`deska/`): producto (con red) y acciones (5 acciones locales). Pasan el validador local `scripts/check-deska.mjs`; SIN probar dentro de Deska. Falta poner el host real tras desplegar.
+- [x] Lote: `scripts/eval.mjs` + 10 casos en `samples/`. Primera corrida real: ver bitácora.
+- En pausa (decisión de Saúl): plantilla de presentador / servicios sin foto.
+- Dev: la llave vive en memoria de `scripts/dev-key-agent.mjs` (una huella); ese proceso solo acepta el host global de Vertex, por eso `.env` local lleva `PEV_VEO_LOC=global`.
+
+## Siguiente (10-dic 21:45, acordado con Saúl) — puntos 1 a 3 ya arrancados, ver arriba
 1. **Lote de pruebas** (`scripts/eval.mjs`, por hacer): 8–10 casos variados en `samples/` (productos distintos, foto mala, servicio sin foto, encargo con dos precios) → tabla de cuántos pasan, tiempo y costo. Es la forma de no enfrascarnos en un video.
 2. **Verificador de «mismo artículo»** para la imagen de estudio (proporción + comparación de detalles con Gemini + reintento) y entonces integrar la imagen de estudio al pipeline, con la composición como respaldo.
 3. **Nube**: hoy todo corre en la Mac de Saúl (se estaba probando el cerebro). Revisión de portabilidad: fuentes y ffmpeg vienen en `node_modules`; la llave ya acepta `VERTEX_API_KEY`; lo único local es `op`. Riesgos sin probar: memoria del recorte local en un contenedor chico y trabajos de 70 s o más (hace falta cola + consulta de estado, no una función corta). Plan: servidor en Railway (CLI ya instalado y con sesión) + almacenamiento de los videos. No hay Docker en esta Mac: la prueba real es desplegar.

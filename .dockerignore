@@ -1,0 +1,15 @@
+node_modules
+*.nosync
+.git
+.env
+.env.*
+!.env.example
+out
+data
+samples
+docs
+scripts
+deska
+.claude
+.DS_Store
+*.md

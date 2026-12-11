@@ -1,0 +1,14 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: electrodoméstico de dos piezas con marca visible y cable; varias cifras que no son precio (año, usos, vasos). Foto: «Juice Blender.jpg» de Nana Pearls, Wikimedia Commons, CC0 1.0 (dedicación al dominio público); reducida a 1600×1600 px. https://commons.wikimedia.org/wiki/File:Juice_Blender.jpg",
+  "foto": "foto.jpg",
+  "seller_text": "vendo licuadora philips, sirve perfecto, la compre en 2023 y la use como 5 veces nomas porque me regalaron otra. trae sus 2 vasos, el grande y el chiquito para moler. la doy en 600 pesos, se la pruebo cuando venga por ella",
+  "espera": {
+    "precio": "600",
+    "sin_precio": false,
+    "cifras_permitidas": [
+      "2023",
+      "5",
+      "2"
+    ]
+  }
+}

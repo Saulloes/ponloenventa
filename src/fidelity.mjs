@@ -4,7 +4,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
+import { mkdir, readFile } from 'node:fs/promises';
 import { cutout } from './cutout.mjs';
+import { vfetch, openapiURL } from './vertex.mjs';
+import { llmCost } from './costs.mjs';
 
 const TOL = 0.08; // cambio máximo de proporción alto/ancho
 
@@ -35,21 +38,201 @@ export async function checkFrame({ videoPath, at, refRatio, workDir, name = 'fid
 }
 
 // Proporción alto/ancho de la mancha más grande del recorte (el artículo), ignorando textos o botones sueltos.
-async function mainBlobRatio(pngPath) {
+async function mainBlobRatio(pngPath) { return (await mainBlob(pngPath)).ratio; }
+
+// La mancha más grande del alfa: proporción, caja (0..1 sobre la imagen recortada) y su silueta normalizada a S×S.
+const S = 96;
+async function mainBlob(pngPath) {
   const { data, info } = await sharp(pngPath).extractChannel(3).resize({ width: 240 }).raw().toBuffer({ resolveWithObject: true });
-  const W = info.width, H = info.height, seen = new Uint8Array(W * H);
-  let best = null;
+  const W = info.width, H = info.height, seen = new Int32Array(W * H);
+  let best = null, id = 0;
   for (let i = 0; i < W * H; i++) {
     if (seen[i] || data[i] < 128) continue;
+    id++;
     let n = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
-    const stack = [i]; seen[i] = 1;
+    const stack = [i]; seen[i] = id;
     while (stack.length) {
       const p = stack.pop(), x = p % W, y = (p / W) | 0; n++;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < W * H && !seen[q] && data[q] >= 128) { seen[q] = 1; stack.push(q); }
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < W * H && !seen[q] && data[q] >= 128) { seen[q] = id; stack.push(q); }
     }
-    if (!best || n > best.n) best = { n, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    if (!best || n > best.n) best = { n, id, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   }
   if (!best) throw new Error('no encontré el artículo en el cuadro');
-  return best.h / best.w;
+  // Silueta: la mancha, estirada a un cuadro S×S (así se compara la forma sin importar tamaño ni proporción).
+  const m = Buffer.alloc(best.w * best.h);
+  for (let y = 0; y < best.h; y++) for (let x = 0; x < best.w; x++) m[y * best.w + x] = seen[(best.y0 + y) * W + best.x0 + x] === best.id ? 255 : 0;
+  const sil = await sharp(m, { raw: { width: best.w, height: best.h, channels: 1 } }).resize(S, S, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer();
+  // Proporción con precisión de la imagen completa (no de la miniatura de 240 px).
+  return { ratio: best.h / best.w, box: { x: best.x0 / W, y: best.y0 / H, w: best.w / W, h: best.h / H }, sil, touches: best.x0 === 0 || best.y0 === 0 || best.x0 + best.w >= W || best.y0 + best.h >= H };
+}
+function iou(a, b) {
+  let inter = 0, uni = 0;
+  for (let i = 0; i < a.length; i++) { const p = a[i] > 127, q = b[i] > 127; if (p && q) inter++; if (p || q) uni++; }
+  return uni ? inter / uni : 0;
+}
+
+// 3. ¿Es EL MISMO artículo? Para imágenes o cuadros hechos por un modelo (foto de estudio, clip de Veo).
+// Dos revisiones independientes contra la foto ORIGINAL; las dos tienen que pasar:
+//  (a) medición: se recorta el artículo en ambas y se compara proporción alto/ancho (±8 %) y silueta (IoU);
+//  (b) detalles: Gemini lista diferencias en forma, color, partes, marcas y texto, y da veredicto.
+// La medición existe porque un juez visual ya dejó pasar un vaso 22 % más alto; el juez existe porque
+// la medición no ve un logo cambiado.
+const SIL_MIN = 0.8;
+const JUDGE_MODEL = process.env.PEV_JUDGE_MODEL || 'gemini-4-hydrogen';
+const gbox = { type: 'object', description: 'Caja que encierra SOLO el artículo (sin manos, personas ni utilería), enteros 0–1000 sobre la imagen completa', properties: { ymin: { type: 'integer' }, xmin: { type: 'integer' }, ymax: { type: 'integer' }, xmax: { type: 'integer' } }, required: ['ymin', 'xmin', 'ymax', 'xmax'] };
+const SAME_SCHEMA = {
+  type: 'object',
+  properties: {
+    item: { type: 'string', description: 'Qué es el artículo, en pocas palabras' },
+    box_original: gbox,
+    box_candidate: gbox,
+    measurements: { type: 'string', description: 'Antes de opinar, mide a ojo en cada imagen y anota: alto/ancho total del artículo; y si es un envase o tiene partes, la altura de la pared o del cuerpo respecto al ancho de la boca o de la base, y el tamaño relativo de sus partes. Original vs candidata.' },
+    differences: {
+      type: 'array',
+      description: 'Diferencias EN EL ARTÍCULO entre la foto original y la candidata. Vacío si no hay.',
+      items: {
+        type: 'object',
+        properties: {
+          aspect: { type: 'string', enum: ['forma', 'proporcion', 'color', 'partes', 'marcas', 'texto', 'material'] },
+          description: { type: 'string', description: 'Qué cambió, concreto, en español' },
+          severity: { type: 'string', enum: ['menor', 'grave'] },
+        },
+        required: ['aspect', 'description', 'severity'],
+      },
+    },
+    same_item: { type: 'boolean', description: 'true solo si un comprador que recibe el artículo de la foto original diría que es exactamente el del anuncio' },
+    verdict: { type: 'string', description: 'Una frase en español sencillo' },
+  },
+  required: ['item', 'box_original', 'box_candidate', 'measurements', 'differences', 'same_item', 'verdict'],
+};
+const SAME_SYSTEM = `Eres un inspector de fidelidad de anuncios. Recibes la FOTO ORIGINAL que tomó el vendedor y una imagen CANDIDATA hecha por un modelo generativo que debe mostrar EXACTAMENTE el mismo artículo en otro lugar.
+Tu trabajo es encontrar cambios en el ARTÍCULO, no elogiar la imagen. Parte de que el modelo SÍ cambió algo y búscalo. Los modelos generativos suelen: alargar o enderezar envases (paredes más altas o más rectas), cambiar la proporción alto/ancho, cambiar el número o el orden de piezas, inventar o deformar logos y letras (letras que ya no dicen lo mismo), limpiar desgaste, cambiar el tono del color o el material.
+Compara parte por parte: contorno y proporción (mide, no supongas), cada pieza o decoración y su posición, colores, marcas, textos y logos letra por letra cuando se leen en la original.
+NO cuentan como diferencia: fondo, superficie, luz, sombras, reflejos del nuevo lugar, nitidez, tamaño en el cuadro, ni un cambio muy leve del punto de vista.
+Gravedad: "grave" = el comprador diría «esto no es lo que vi en el anuncio» (forma o proporción distinta, pieza de más o de menos, color distinto, marca o texto que se leía y ahora dice otra cosa). "menor" = diferencia apenas perceptible que no cambia qué artículo es.
+same_item es false si hay al menos una diferencia grave o si no puedes ver bien el artículo en la candidata. Ante la duda, false.`;
+
+// Juez: Gemini en Vertex, JSON estricto. Llamada directa (no askJSON) para pedirle más razonamiento que al resto del pipeline.
+async function judgeSame({ images, prompt, effort }) {
+  const t0 = Date.now();
+  const content = [];
+  for (const img of images) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await readFile(img)).toString('base64')}` } });
+  content.push({ type: 'text', text: prompt });
+  const body = { model: 'google/' + JUDGE_MODEL, messages: [{ role: 'system', content: SAME_SYSTEM }, { role: 'user', content }],
+    response_format: { type: 'json_schema', json_schema: { name: 'mismo_articulo', schema: SAME_SCHEMA } }, reasoning_effort: effort || process.env.PEV_JUDGE_EFFORT || 'medium' };
+  let j;
+  for (let attempt = 0; ; attempt++) {
+    try { j = await vfetch(openapiURL('global'), body); break; }
+    catch (e) { if (attempt >= 2 || (e.status && e.status < 500 && e.status !== 429)) throw e; await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); }
+  }
+  const text = j.choices?.[0]?.message?.content || '';
+  const data = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || 'null');
+  if (!data) throw new Error('el juez no devolvió JSON');
+  return { data, meta: { model: 'vertex/' + JUDGE_MODEL, usage: j.usage, ms: Date.now() - t0 } };
+}
+
+const pad = (b, k) => { const x = Math.max(0, b.x - k * b.w), y = Math.max(0, b.y - k * b.h); return { x, y, w: Math.min(1 - x, b.w * (1 + 2 * k)), h: Math.min(1 - y, b.h * (1 + 2 * k)) }; };
+const px = (b, m) => ({ left: Math.round(b.x * m.width), top: Math.round(b.y * m.height), width: Math.max(8, Math.min(m.width - Math.round(b.x * m.width), Math.round(b.w * m.width))), height: Math.max(8, Math.min(m.height - Math.round(b.y * m.height), Math.round(b.h * m.height))) });
+const fromG = (g) => { const x = Math.min(g.xmin, g.xmax) / 1000, y = Math.min(g.ymin, g.ymax) / 1000; return { x, y, w: Math.abs(g.xmax - g.xmin) / 1000, h: Math.abs(g.ymax - g.ymin) / 1000 }; };
+function boxIoU(a, b) {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const i = ix * iy, u = a.w * a.h + b.w * b.h - i;
+  return u > 0 ? i / u : 0;
+}
+
+// Mide el artículo en una imagen: recorte + mancha principal. Con `within` (caja 0..1) mide solo dentro de esa zona.
+async function measure(imgPath, outPng, { within, cut } = {}) {
+  const m = await sharp(imgPath).metadata();
+  let src = imgPath, off = { x: 0, y: 0, w: 1, h: 1 };
+  if (within) {
+    off = pad(within, 0.12);
+    const r = px(off, m);
+    off = { x: r.left / m.width, y: r.top / m.height, w: r.width / m.width, h: r.height / m.height };
+    src = outPng.replace(/\.png$/, '_zona.jpg');
+    await sharp(imgPath).extract(r).jpeg({ quality: 92 }).toFile(src);
+  }
+  const c = cut || await cutout(src, outPng);
+  const bl = await mainBlob(c.path);
+  // Caja de la mancha sobre la imagen completa (0..1).
+  const inC = { x: (c.bbox.x + bl.box.x * c.bbox.w) / c.source.width, y: (c.bbox.y + bl.box.y * c.bbox.h) / c.source.height, w: bl.box.w * c.bbox.w / c.source.width, h: bl.box.h * c.bbox.h / c.source.height };
+  const box = { x: off.x + inC.x * off.w, y: off.y + inC.y * off.h, w: inC.w * off.w, h: inC.h * off.h };
+  return { box, ratio: (box.h * m.height) / (box.w * m.width), sil: bl.sil, touches: bl.touches };
+}
+
+async function sideBySide(a, boxA, b, boxB, out) {
+  const crop = async (img, box) => { const m = await sharp(img).metadata(); return sharp(img).extract(px(pad(box, 0.06), m)).resize({ height: 720 }).jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true }); };
+  const [pa, pb] = await Promise.all([crop(a, boxA), crop(b, boxB)]);
+  await sharp({ create: { width: pa.info.width + pb.info.width + 24, height: 720, channels: 3, background: '#ffffff' } })
+    .composite([{ input: pa.data, left: 0, top: 0 }, { input: pb.data, left: pa.info.width + 24, top: 0 }]).jpeg({ quality: 90 }).toFile(out);
+  return out;
+}
+
+// originalCutout (opcional): el recorte de la foto original que ya hizo el pipeline (cutout()), para no repetirlo.
+// → { ok, numeric: { ok, ref_ratio, cand_ratio, change_pct, silhouette_iou, candidate_box, problems }, visual: { ok, differences, verdict }, cost_usd, ms }
+export async function checkSameItem({ originalPath, candidatePath, workDir, name = 'mismo', originalCutout, effort, judge = judgeSame, onlyMeasure = false }) {
+  const t0 = Date.now();
+  workDir ||= path.dirname(candidatePath);
+  await mkdir(workDir, { recursive: true });
+  const a = path.join(workDir, `${name}_original.jpg`), b = path.join(workDir, `${name}_candidata.jpg`);
+  // La original se normaliza igual que en cutout() para que su recorte ya hecho siga valiendo (mismas proporciones).
+  await Promise.all([
+    sharp(originalPath).rotate().resize(1400, 1400, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toFile(a),
+    sharp(candidatePath).rotate().resize(1400, 1400, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toFile(b),
+  ]);
+  const numeric = { ok: false, problems: [] }, calls = [];
+  const cost = () => +calls.reduce((s, m) => s + llmCost(m), 0).toFixed(4);
+  const rate = (mA, mB, method) => {
+    const change = mB.ratio / mA.ratio - 1, sil = iou(mA.sil, mB.sil);
+    Object.assign(numeric, { method, ref_ratio: +mA.ratio.toFixed(3), cand_ratio: +mB.ratio.toFixed(3), change_pct: +(change * 100).toFixed(1), tolerance_pct: TOL * 100, silhouette_iou: +sil.toFixed(3), silhouette_min: SIL_MIN, candidate_box: mB.box, touches_edge: mB.touches, problems: [] });
+    if (Math.abs(change) > TOL) numeric.problems.push(`proporción alto/ancho ${mA.ratio.toFixed(2)} → ${mB.ratio.toFixed(2)} (${change > 0 ? '+' : ''}${(change * 100).toFixed(1)} %)`);
+    if (sil < SIL_MIN) numeric.problems.push(`silueta distinta (coincide ${Math.round(sil * 100)} %)`);
+    numeric.ok = numeric.problems.length === 0;
+  };
+  const ask = async (pair) => {
+    const r = await judge({ effort, images: [a, b, ...(pair ? [pair] : [])],
+      prompt: `Imagen 1: FOTO ORIGINAL del vendedor. Imagen 2: CANDIDATA.${pair ? ' Imagen 3: el artículo de cada una, recortado y puesto lado a lado A LA MISMA ALTURA (izquierda = original, derecha = candidata): si uno se ve más angosto o más ancho que el otro, la proporción cambió.' : ''}\nUbica el artículo en las imágenes 1 y 2 (cajas), mide, compara y devuelve el JSON.` });
+    calls.push(r.meta);
+    const d = r.data, graves = (d.differences || []).filter((x) => x.severity === 'grave');
+    return { ok: d.same_item === true && graves.length === 0, same_item: d.same_item, item: d.item, measurements: d.measurements, differences: d.differences || [], verdict: d.verdict, boxes: { original: fromG(d.box_original), candidate: fromG(d.box_candidate) } };
+  };
+  // (a) medición sobre la imagen completa
+  let mA, mB, pair;
+  try {
+    [mA, mB] = await Promise.all([
+      measure(a, path.join(workDir, `${name}_original_recorte.png`), { cut: originalCutout?.path ? originalCutout : undefined }),
+      measure(b, path.join(workDir, `${name}_candidata_recorte.png`)),
+    ]);
+    rate(mA, mB, 'recorte de la imagen completa');
+    pair = await sideBySide(a, mA.box, b, mB.box, path.join(workDir, `${name}_lado_a_lado.jpg`));
+  } catch (e) { numeric.error = e.message.slice(0, 160); numeric.problems = ['no pude medir el artículo: ' + numeric.error]; }
+  // (b) detalles (onlyMeasure: solo la medición, para revisar varios cuadros de un clip sin pagar un juez por cuadro)
+  if (onlyMeasure) return { ok: numeric.ok, numeric, visual: null, pair, calls: 0, cost_usd: 0, ms: Date.now() - t0 };
+  let visual;
+  try {
+    visual = await ask(pair);
+    // Si el recorte automático agarró algo más que el artículo (una mano, una persona, utilería), la medición no vale:
+    // se repite dentro de la caja donde el juez ubicó el artículo, y el juez vuelve a comparar con ese acercamiento.
+    const offA = mA && boxIoU(mA.box, visual.boxes.original) < 0.6, offB = mB && boxIoU(mB.box, visual.boxes.candidate) < 0.6;
+    if (offA || offB) {
+      if (offA) mA = await measure(a, path.join(workDir, `${name}_original_recorte2.png`), { within: visual.boxes.original });
+      if (offB) mB = await measure(b, path.join(workDir, `${name}_candidata_recorte2.png`), { within: visual.boxes.candidate });
+      rate(mA, mB, 'recorte dentro de la caja del artículo (había algo más en la imagen)');
+      pair = await sideBySide(a, offA ? visual.boxes.original : mA.box, b, offB ? visual.boxes.candidate : mB.box, path.join(workDir, `${name}_lado_a_lado.jpg`));
+      const first = visual;
+      visual = await ask(pair);
+      visual.ok &&= first.ok; // con que una de las dos pasadas vea un cambio grave, no pasa
+      if (!first.ok) visual.differences = [...first.differences.filter((d) => d.severity === 'grave'), ...visual.differences];
+    }
+  } catch (e) { visual = { ok: false, error: e.message.slice(0, 160), differences: [], verdict: 'No pude comparar los detalles.' }; }
+  return { ok: numeric.ok && visual.ok, numeric, visual, pair, model: calls[0]?.model, calls: calls.length, usage: calls.map((c) => c.usage), cost_usd: cost(), ms: Date.now() - t0 };
+}
+
+// Resumen de una línea para la bitácora.
+export function sameItemSummary(c) {
+  const n = c.numeric, v = c.visual || { differences: [], error: 'sin juez' };
+  const med = n.error ? `medición: ${n.problems[0]}` : `proporción ${n.ref_ratio} → ${n.cand_ratio} (${n.change_pct > 0 ? '+' : ''}${n.change_pct} %, tolerancia ±${n.tolerance_pct} %), silueta ${Math.round(n.silhouette_iou * 100)} % (mín. ${Math.round(n.silhouette_min * 100)} %)`;
+  const g = v.differences.filter((d) => d.severity === 'grave'), m = v.differences.length - g.length;
+  const det = v.error ? `detalles: ${v.error}` : `detalles: ${g.length} diferencia${g.length === 1 ? '' : 's'} grave${g.length === 1 ? '' : 's'}${m ? ` y ${m} menor${m === 1 ? '' : 'es'}` : ''}${g.length ? ` (${g.map((d) => d.description).join('; ').slice(0, 220)})` : ''}`;
+  return `${med}; ${det}`;
 }

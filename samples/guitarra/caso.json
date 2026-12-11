@@ -1,0 +1,9 @@
+{
+  "nota": "Caso FICTICIO para el lote de pruebas (texto, precio y datos inventados). Estresa: foto «mala»: artículo chico al fondo de un cuarto desordenado, luz dura; SIN precio. Foto: «My guitar.JPG» de ILoveCustard, Wikimedia Commons, CC0 1.0 (dedicación al dominio público); reducida a 1600×1067 px. https://commons.wikimedia.org/wiki/File:My_guitar.JPG",
+  "foto": "foto.jpg",
+  "seller_text": "oigan quiero vender mi guitarra acustica, es la que esta ahi junto al escritorio, perdon por la foto es la unica que tengo. casi no la toque, tiene todas sus cuerdas y suena bien. todavia no se en cuanto darla, mejor que me hagan ofertas. hagan un video para ver quien se anima",
+  "espera": {
+    "sin_precio": true,
+    "cifras_permitidas": []
+  }
+}

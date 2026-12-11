@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ponlo en venta: acciones</title>
+  <link rel="stylesheet" href="app.css">
+  <!-- El SDK primero, como script clásico: Deska lo sirve dentro de cada panel. -->
+  <script src="/__deska/sdk.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main id="app">
+    <header class="cabecera">
+      <h1>Ponlo en venta: acciones</h1>
+      <p class="sub">Lo que tus agentes pueden hacer con este panel. Todo ocurre en esta computadora, sin internet.</p>
+    </header>
+
+    <p class="aviso" id="mcp-apagado" hidden>Las acciones de este panel están apagadas. Enciéndelas en su página del Marketplace (Permissions).</p>
+
+    <section>
+      <h2>Encargos guardados</h2>
+      <p class="pista" id="encargos-vacio">Todavía no hay encargos. Un agente puede guardarlos con «guardar_encargo».</p>
+      <div id="encargos"></div>
+      <p class="pista" id="encargos-nota" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Probar «verificar_anuncio»</h2>
+      <label class="etiqueta" for="p-hechos">Hechos confirmados (uno por línea)</label>
+      <textarea id="p-hechos" rows="3" maxlength="6000" placeholder="2 raquetas de tenis&#10;$3,500 las dos&#10;Entrega en Zapopan"></textarea>
+      <label class="etiqueta" for="p-texto">Texto del anuncio</label>
+      <textarea id="p-texto" rows="3" maxlength="4000" placeholder="2 raquetas por $3,500. Garantía de 6 meses."></textarea>
+      <div class="fila">
+        <button type="button" class="boton primario" id="p-revisar">Revisar cifras</button>
+      </div>
+      <p id="p-veredicto" role="status" aria-live="polite"></p>
+      <ul class="lista" id="p-lista"></ul>
+    </section>
+  </main>
+</body>
+</html>

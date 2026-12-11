@@ -333,6 +333,24 @@ async function renderScene(scene, i, ctx, dur) {
   return out;
 }
 
+// Unión con fundidos cortos + pista de audio silenciosa (compatibilidad al subir). Devuelve la duración total.
+async function joinScenes(files, durations, outPath, fps) {
+  let fg = '', last = '[0:v]', offset = 0;
+  for (let i = 1; i < files.length; i++) {
+    offset += durations[i - 1];
+    fg += `${last}[${i}:v]xfade=transition=fade:duration=${XF}:offset=${offset.toFixed(3)}[x${i}];`;
+    last = `[x${i}]`;
+  }
+  const total = durations.reduce((a, d) => a + d, 0);
+  const args = files.flatMap((f) => ['-i', f]);
+  args.push('-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+  if (fg) args.push('-filter_complex', fg.replace(/;$/, ''), '-map', last);
+  else args.push('-map', '0:v');
+  args.push('-map', `${files.length}:a`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', String(fps), '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-t', total.toFixed(3), outPath);
+  await run(args);
+  return total;
+}
+
 export async function render({ plan, analysis, cutoutInfo, workDir, outPath, plate }) {
   const t0 = Date.now();
   await mkdir(workDir, { recursive: true });
@@ -347,21 +365,131 @@ export async function render({ plan, analysis, cutoutInfo, workDir, outPath, pla
   const durs = scenes.map((s, i) => s.duration + (i < scenes.length - 1 ? XF : 0));
   const files = await Promise.all(scenes.map((s, i) => renderScene(s, i, ctx, durs[i])));
 
-  // Unión con fundidos cortos + pista de audio silenciosa (compatibilidad al subir).
-  let fg = '', last = '[0:v]', offset = 0;
-  for (let i = 1; i < files.length; i++) {
-    offset += scenes[i - 1].duration;
-    fg += `${last}[${i}:v]xfade=transition=fade:duration=${XF}:offset=${offset.toFixed(3)}[x${i}];`;
-    last = `[x${i}]`;
-  }
-  const total = scenes.reduce((a, s) => a + s.duration, 0);
-  const args = files.flatMap((f) => ['-i', f]);
-  args.push('-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
-  if (fg) args.push('-filter_complex', fg.replace(/;$/, ''), '-map', last);
-  else args.push('-map', '0:v');
-  args.push('-map', `${files.length}:a`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-t', total.toFixed(3), outPath);
-  await run(args);
+  const total = await joinScenes(files, scenes.map((x) => x.duration), outPath, FPS);
   const poster = outPath.replace(/\.mp4$/, '.jpg');
   await run(['-ss', '1.2', '-i', outPath, '-frames:v', '1', '-q:v', '3', poster]);
   return { path: outPath, poster, duration: total, width: W, height: H, fps: FPS, ms: Date.now() - t0 };
+}
+
+// =====================================================================================================
+// CAMINO PRINCIPAL: foto de estudio verificada. El artículo ya está integrado al lugar (luz y sombra reales
+// de la imagen), así que aquí no se pega nada: solo se mueve la cámara y se ponen los rótulos.
+//   1. hero   clip de Veo que anima la imagen de estudio (o la imagen fija con acercamiento si el clip no pasó)
+//   2. datos  hasta 3 datos, grandes, sobre la imagen desenfocada y oscurecida
+//   3. cierre precio grande + botón de llamada a la acción, con el artículo visible arriba
+// Texto dentro de la zona segura de Reels/estados (sin nada importante en los 200 px de arriba ni los 270 de abajo).
+// =====================================================================================================
+const SF = 24; // Veo entrega 24 cuadros/s: se conserva para que el movimiento de cámara no dé saltos
+const DEFS = `<defs><filter id="sh" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feGaussianBlur in="SourceAlpha" stdDeviation="7"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+const shadowed = (inner) => `${DEFS}<g filter="url(#sh)">${inner}</g>`;
+const vgrad = (id, y0, y1, a0, a1) => `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y0}" x2="0" y2="${y1}"><stop offset="0" stop-color="#000" stop-opacity="${a0}"/><stop offset="1" stop-color="#000" stop-opacity="${a1}"/></linearGradient></defs>`;
+// Un acento demasiado oscuro no se ve sobre fondo oscuro: se aclara lo justo.
+function brightAccent(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return '#f59e0b';
+  let l = lum(hex), n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255];
+  for (let k = 0; l < 0.42 && k < 12; k++) { c = c.map((v) => Math.round(v + (255 - v) * 0.15)); l = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255; }
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+function studioLayers(kind, plan, accent, box) {
+  const L = []; // { svg, at } — at=null: fijo desde el primer cuadro
+  const hero = plan.scenes.find((x) => x.type === 'hero') || {}, facts = plan.scenes.find((x) => x.type === 'facts'), cta = plan.scenes.find((x) => x.type === 'cta') || {};
+  const price = T.clean(plan.price_label, 900);
+  if (kind === 'hero') {
+    L.push({ at: null, svg: vgrad('a', 0, 780, 0.66, 0) + vgrad('b', 1300, H, 0, 0.5) + `<rect width="${W}" height="780" fill="url(#a)"/><rect y="1300" width="${W}" height="${H - 1300}" fill="url(#b)"/>` });
+    const f = T.fit(T.clean(plan.headline || hero.title, 900), { weight: 900, maxW: 960, maxLines: 2, max: 124, min: 64 });
+    const y0 = 250 + f.size * 0.74;
+    let svg = T.paths(f.lines, { size: f.size, weight: 900, x: W / 2, y: y0, fill: '#ffffff', lineHeight: 1.04 });
+    const sub = T.clean(hero.subtitle, 600);
+    if (sub) { const g = T.fit(sub, { weight: 600, maxW: 900, maxLines: 2, max: 50, min: 36 }); svg += T.paths(g.lines, { size: g.size, weight: 600, x: W / 2, y: y0 + (f.lines.length - 1) * f.size * 1.04 + 84, fill: '#ffffff', lineHeight: 1.2 }); }
+    L.push({ at: 0.15, svg: shadowed(svg) });
+    if (price) L.push({ at: 1.1, svg: shadowed(pill({ text: price, cy: Math.max(1480, Math.min(1630, Math.round((box.y + box.h) * H + 110))), accent, size: 96, weight: 900, padX: 64, padY: 34 })) });
+  } else if (kind === 'facts') {
+    const bullets = (facts?.bullets || []).map((b) => T.clean(b, 700)).filter(Boolean).slice(0, 3);
+    const f = T.fit(T.clean(facts?.title, 900) || 'Lo que tienes que saber', { weight: 900, maxW: 880, maxLines: 2, max: 88, min: 52 });
+    const rows = bullets.map((b) => T.fit(b, { weight: 700, maxW: 750, maxLines: 2, max: 62, min: 42 }));
+    const hT = f.lines.length * f.size * 1.08, rowH = (r) => r.lines.length * r.size * 1.16 + 64;
+    const total = 46 + hT + 40 + rows.reduce((a, r) => a + rowH(r), 0);
+    let y = Math.max(300, (H - total) / 2 - 30);
+    L.push({ at: 0.1, svg: `<rect x="100" y="${y}" width="120" height="12" rx="6" fill="${accent}"/>` + T.paths(f.lines, { size: f.size, weight: 900, x: 100, y: y + 46 + f.size * 0.78, anchor: 'start', fill: '#ffffff' }) });
+    y += 46 + hT + 40;
+    rows.forEach((r, k) => {
+      const cy = y + rowH(r) / 2, ty = cy - (r.lines.length - 1) * r.size * 1.16 / 2 + r.size * 0.36;
+      L.push({ at: 0.35 + 0.22 * k, svg: `<rect x="100" y="${y}" width="880" height="2" fill="#ffffff" fill-opacity="0.22"/><circle cx="134" cy="${cy}" r="34" fill="${accent}"/><path d="M118 ${cy + 1} l11 12 l22 -25" stroke="${onColor(accent)}" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` +
+        T.paths(r.lines, { size: r.size, weight: 700, x: 200, y: ty, anchor: 'start', fill: '#ffffff', lineHeight: 1.16 }) });
+      y += rowH(r);
+    });
+  } else {
+    L.push({ at: null, svg: vgrad('c', 800, 1200, 0, 0.86) + `<rect y="800" width="${W}" height="400" fill="url(#c)"/><rect y="1200" width="${W}" height="${H - 1200}" fill="#000" fill-opacity="0.86"/>` });
+    const same = (a, b) => a.replace(/\W/g, '').toLowerCase() === b.replace(/\W/g, '').toLowerCase();
+    const call = T.clean(cta.title, 800) && !same(T.clean(cta.title, 800), price) ? T.clean(cta.title, 800) : 'Mándame mensaje';
+    let y = 1330;
+    if (price) {
+      const f = T.fit(price, { weight: 900, maxW: 940, maxLines: 1, max: 220, min: 80 });
+      L.push({ at: 0.12, svg: T.paths(f.lines, { size: f.size, weight: 900, x: W / 2, y, fill: '#ffffff' }) });
+      y += 130;
+    } else y -= 80;
+    L.push({ at: 0.4, svg: pill({ text: call, cy: y, accent, size: 68, weight: 800, padX: 70, padY: 36 }) });
+    const sub = T.clean(cta.subtitle, 600);
+    if (sub) { const g = T.fit(sub, { weight: 600, maxW: 900, maxLines: 2, max: 48, min: 36 }); L.push({ at: 0.65, svg: T.paths(g.lines, { size: g.size, weight: 600, x: W / 2, y: y + 136, fill: '#ffffff', lineHeight: 1.22 }) }); }
+  }
+  return L;
+}
+
+// bg: { clip } (video) o { still, z: [z0, z1], cx, cy } (imagen W×H con acercamiento subpíxel alrededor de cx, cy).
+async function studioScene({ name, dir, bg, layers, dur }) {
+  const files = [];
+  for (let k = 0; k < layers.length; k++) {
+    const p = path.join(dir, `${name}_t${k}.png`);
+    await sharp(Buffer.from(svgWrap(layers[k].svg))).png({ compressionLevel: 2 }).toFile(p);
+    files.push(p);
+  }
+  const D = dur.toFixed(3);
+  const still = (n) => `[${n}:v]loop=loop=-1:size=1:start=0,setpts=N/(${SF}*TB),format=rgba`;
+  let fg;
+  if (bg.clip) fg = `[0:v]fps=${SF},scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},tpad=stop_mode=clone:stop_duration=2,format=yuv420p[v0];`;
+  else {
+    const [z0, z1] = bg.z, Z = `(${z0}+(${z1 - z0})*(on/${(SF * dur).toFixed(3)}))`;
+    const sx = (X) => `'(${X}-${bg.cx.toFixed(2)})/${Z}+${bg.cx.toFixed(2)}'`, sy = (Y) => `'(${Y}-${bg.cy.toFixed(2)})/${Z}+${bg.cy.toFixed(2)}'`;
+    fg = `[0:v]loop=loop=-1:size=1:start=0,setpts=N/(${SF}*TB),format=yuv444p,perspective=x0=${sx(0)}:y0=${sy(0)}:x1=${sx('W')}:y1=${sy(0)}:x2=${sx(0)}:y2=${sy('H')}:x3=${sx('W')}:y3=${sy('H')}:interpolation=cubic:sense=source:eval=frame,format=yuv420p[v0];`;
+  }
+  layers.forEach((l, k) => {
+    if (l.at == null) fg += `${still(k + 1)}[t${k}];[v${k}][t${k}]overlay=0:0[v${k + 1}];`;
+    else fg += `${still(k + 1)},fade=t=in:st=${l.at.toFixed(2)}:d=0.3:alpha=1[t${k}];[v${k}][t${k}]overlay=x=0:y='30*pow(1-clip((t-${l.at.toFixed(2)})/0.4,0,1),3)':eval=frame[v${k + 1}];`;
+  });
+  fg += `[v${layers.length}]format=yuv420p[out]`;
+  const out = path.join(dir, `${name}.mp4`);
+  await run(['-i', bg.clip || bg.still, ...files.flatMap((p) => ['-i', p]), '-filter_complex', fg, '-map', '[out]', '-t', D, '-r', String(SF), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', out]);
+  return out;
+}
+
+// studioPath: imagen de estudio verificada (cualquier tamaño 9:16). heroClip: clip de Veo verificado, o nada.
+// itemBox: caja del artículo en la imagen de estudio (0..1), la que midió el verificador.
+export async function renderStudio({ plan, studioPath, heroClip, itemBox, workDir, outPath }) {
+  const t0 = Date.now();
+  await mkdir(workDir, { recursive: true });
+  const accent = brightAccent(plan.accent_color);
+  const box = itemBox || { x: 0.2, y: 0.3, w: 0.6, h: 0.4 };
+  const bx = box.x + box.w / 2, by = box.y + box.h / 2;
+  const base = path.join(workDir, 'estudio_base.png'), soft = path.join(workDir, 'estudio_suave.png'), close = path.join(workDir, 'estudio_cierre.png');
+  await sharp(studioPath).resize(W, H, { fit: 'cover' }).png({ compressionLevel: 2 }).toFile(base);
+  // Datos: misma imagen, desenfocada y oscurecida (el ambiente sigue, el texto manda).
+  await sharp(base).blur(22).modulate({ brightness: 0.5, saturation: 0.9 }).png({ compressionLevel: 2 }).toFile(soft);
+  // Cierre: se acerca y se sube el artículo al tercio superior para dejar la mitad de abajo al precio.
+  const Z = Math.max(1, Math.min(0.64 / Math.max(0.2, 1 - by), 0.92 / box.w, 1.3));
+  const zw = Math.round(W * Z), zh = Math.round(H * Z);
+  const top = Math.max(0, Math.min(zh - H, Math.round(H * (by * Z - 0.36)))), left = Math.max(0, Math.min(zw - W, Math.round(bx * zw - W / 2)));
+  await sharp(studioPath).resize(zw, zh, { fit: 'cover' }).extract({ left, top, width: W, height: H }).png({ compressionLevel: 2 }).toFile(close);
+
+  const hasFacts = (plan.scenes.find((x) => x.type === 'facts')?.bullets || []).some((b) => T.clean(b, 700));
+  const parts = [
+    { name: 'e0_hero', dur: 4, bg: heroClip ? { clip: heroClip } : { still: base, z: [1.0, 1.09], cx: bx * W, cy: by * H }, layers: studioLayers('hero', plan, accent, box) },
+    ...(hasFacts ? [{ name: 'e1_datos', dur: 2.8, bg: { still: soft, z: [1.08, 1.02], cx: W / 2, cy: H / 2 }, layers: studioLayers('facts', plan, accent) }] : []),
+    { name: 'e2_cierre', dur: hasFacts ? 3.2 : 4, bg: { still: close, z: [1.0, 1.05], cx: bx * zw - left, cy: by * zh - top }, layers: studioLayers('cta', plan, accent) },
+  ];
+  const files = await Promise.all(parts.map((p, i) => studioScene({ ...p, dir: workDir, dur: p.dur + (i < parts.length - 1 ? XF : 0) })));
+  const total = await joinScenes(files, parts.map((p) => p.dur), outPath, SF);
+  const poster = outPath.replace(/\.mp4$/, '.jpg');
+  await run(['-ss', '2.5', '-i', outPath, '-frames:v', '1', '-q:v', '3', poster]);
+  return { path: outPath, poster, duration: total, width: W, height: H, fps: SF, scenes: parts.map((p) => ({ type: p.name.split('_')[1], duration: p.dur })), hero: heroClip ? 'clip' : 'imagen fija con movimiento de cámara', ms: Date.now() - t0 };
 }

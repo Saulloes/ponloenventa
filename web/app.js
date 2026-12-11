@@ -1,0 +1,443 @@
+// Ponlo en venta — encargo guiado en 3 momentos: foto → cuéntame → tu video está listo.
+// Sin frameworks. Habla con el servidor por /api (ver server/index.mjs).
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const LS = { job: 'pev.job', codigo: 'pev.codigo', borrador: 'pev.borrador' };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* modo privado */ } },
+  };
+
+  const estado = { foto: null, fotoUrl: null, sinFoto: false, jobId: null, version: 0, notas: 0, timer: null, reloj: null, inicio: 0, resultado: null, videoFile: null, servicios: false, wake: null };
+
+  const CHIPS = {
+    producto: [
+      ['Precio', 'Cuesta $'], ['Es nuevo', 'Es nuevo.'], ['Es usado', 'Es usado y está en buen estado.'],
+      ['Dónde entrego', 'Entrego en '], ['Hago envíos', 'Hago envíos.'],
+    ],
+    servicio: [
+      ['Precio', 'Cobro $'], ['Horario', 'Atiendo de lunes a viernes de '], ['Zona', 'Doy servicio en '], ['Voy a domicilio', 'Voy a domicilio.'],
+    ],
+    estilo: [
+      ['Elegante', 'Quiero que el video se vea elegante.'], ['Navideño', 'Quiero que el video se vea navideño.'], ['Sencillo', 'Quiero que el video se vea sencillo.'],
+    ],
+    cambio: [
+      ['Precio más grande', 'Que el precio se vea más grande.'], ['Otro fondo', 'Ponle otro fondo.'], ['Más corto', 'Hazlo más corto.'],
+    ],
+  };
+
+  // ---------- utilidades ----------
+  const show = (el, on = true) => { el.hidden = !on; };
+  const VISTAS = ['v-codigo', 'v-foto', 'v-texto', 'v-trabajando', 'v-error', 'v-resultado', 'v-no'];
+  function vista(id, { foco = true } = {}) {
+    for (const v of VISTAS) show($(v), v === id);
+    show($('btn-nuevo'), !['v-codigo', 'v-foto'].includes(id));
+    document.body.classList.toggle('avanzado', ['v-trabajando', 'v-error', 'v-resultado', 'v-no'].includes(id));
+    if (foco) {
+      const h = $(id).querySelector('h1');
+      if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+      const top = ($('r-foto').hidden || id === 'v-foto' ? $(id) : (id === 'v-texto' ? $('r-foto') : $(id)));
+      requestAnimationFrame(() => window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 76), behavior: 'smooth' }));
+    }
+  }
+  function aviso(id, msg) { const el = $(id); el.textContent = msg || ''; show(el, !!msg); }
+  let tostadaT;
+  function tostada(msg) { const t = $('tostada'); t.textContent = msg; show(t); clearTimeout(tostadaT); tostadaT = setTimeout(() => show(t, false), 3200); }
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+  async function api(path, opts = {}) {
+    let res;
+    try { res = await fetch(path, opts); }
+    catch { throw Object.assign(new Error('No hay conexión a internet. Revisa tu señal e inténtalo otra vez.'), { red: true }); }
+    let data = {};
+    try { data = await res.json(); } catch { /* sin cuerpo */ }
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Algo falló. Inténtalo otra vez en un momento.'), { status: res.status });
+    return data;
+  }
+
+  async function copiar(texto) {
+    try { await navigator.clipboard.writeText(texto); return true; }
+    catch {
+      const ta = el('textarea'); ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch { /* nada */ }
+      ta.remove(); return ok;
+    }
+  }
+
+  // ---------- chips ----------
+  function pintarChips(contenedor, lista, textarea) {
+    contenedor.textContent = '';
+    for (const [nombre, frase] of lista) {
+      const b = el('button', 'chip', nombre);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        const v = textarea.value;
+        if (!v.includes(frase.trim())) {
+          const sep = !v.trim() ? '' : (/[.!?…]\s*$/.test(v) ? ' ' : (/\s$/.test(v) ? '' : '. '));
+          const add = frase.charAt(0).toUpperCase() + frase.slice(1);
+          textarea.value = (v.trim() ? v.replace(/\s+$/, '') + (sep.trim() ? sep : ' ') : '') + add;
+        }
+        b.classList.add('puesto');
+        textarea.focus();
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+        textarea.dispatchEvent(new Event('input'));
+      });
+      contenedor.appendChild(b);
+    }
+  }
+
+  // ---------- 1. foto ----------
+  // Achica la foto en el teléfono (sube más rápido con datos) y la deja derecha. Si el navegador no puede, se manda tal cual.
+  async function prepararFoto(file) {
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close?.();
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+      if (blob && blob.size > 1000) return blob;
+    } catch { /* se manda el original */ }
+    return file;
+  }
+
+  async function elegirFoto(file) {
+    aviso('e-foto', '');
+    if (!file) return;
+    if (file.type && !file.type.startsWith('image/')) return aviso('e-foto', 'Eso no parece una foto. Elige una imagen de tu galería o toma una con la cámara.');
+    const blob = await prepararFoto(file);
+    if (blob.size > 12 * 1024 * 1024) return aviso('e-foto', 'La foto pesa demasiado. Prueba con otra o tómale una nueva.');
+    if (estado.fotoUrl) URL.revokeObjectURL(estado.fotoUrl);
+    estado.foto = blob; estado.sinFoto = false; estado.fotoUrl = URL.createObjectURL(blob);
+    $('mini-foto').src = estado.fotoUrl; show($('mini-foto')); show($('txt-sin-foto'), false);
+    pasoTexto();
+  }
+
+  function pasoTexto() {
+    show($('r-foto')); show($('r-texto'), false); show($('r-cambio'), false);
+    const servicio = estado.sinFoto;
+    $('p-texto').textContent = servicio
+      ? '¿Qué servicio das, dónde y cuánto cobras? Escríbelo como se lo dirías a una clienta.'
+      : '¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a una amiga.';
+    $('in-texto').placeholder = servicio
+      ? 'Soy contadora, hago declaraciones de impuestos, cobro 500, atiendo en Zapopan…'
+      : 'Vendo esta vela, la hice yo, huele a canela, cuesta 380…';
+    pintarChips($('chips-datos'), servicio ? CHIPS.servicio : CHIPS.producto, $('in-texto'));
+    pintarChips($('chips-estilo'), CHIPS.estilo, $('in-texto'));
+    vista('v-texto');
+  }
+
+  // ---------- 2. enviar ----------
+  async function enviar(ev) {
+    ev.preventDefault();
+    const texto = $('in-texto').value.trim();
+    if (texto.length < 8) { aviso('e-texto', 'Cuéntame un poquito más: qué vendes y cuánto cuesta.'); $('in-texto').focus(); return; }
+    if (!estado.foto && !(estado.sinFoto && estado.servicios)) { show($('r-foto'), false); vista('v-foto'); aviso('e-foto', 'Me falta la foto. Tómala o elígela de tu galería y seguimos; tu texto no se pierde.'); return; }
+    aviso('e-texto', '');
+    const btn = $('btn-enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try {
+      const fd = new FormData();
+      fd.append('texto', texto);
+      fd.append('plantilla', 'auto');
+      if (estado.foto) fd.append('foto', estado.foto, 'foto.jpg');
+      const headers = {}; const codigo = store.get(LS.codigo); if (codigo) headers['X-Access-Code'] = codigo;
+      const { id } = await api('/api/jobs', { method: 'POST', body: fd, headers });
+      $('txt-encargo').textContent = texto; show($('r-texto'));
+      seguir(id);
+    } catch (e) {
+      if (e.status === 401) { store.set(LS.codigo, null); pedirCodigo(); return; }
+      aviso('e-texto', e.message);
+    } finally { btn.disabled = false; btn.textContent = 'Hacer mi video'; }
+  }
+
+  // ---------- 3. trabajando ----------
+  function seguir(id, { retomando = false } = {}) {
+    estado.jobId = id; estado.notas = 0; estado.resultado = null; estado.videoFile = null;
+    store.set(LS.job, id);
+    $('lista-pasos').textContent = '';
+    $('paso-actual-txt').textContent = 'En un momento empezamos…';
+    show($('paso-actual'));
+    estado.inicio = Date.now();
+    pintarReloj(0);
+    vista('v-trabajando', { foco: !retomando });
+    clearInterval(estado.reloj);
+    estado.reloj = setInterval(() => pintarReloj(Math.round((Date.now() - estado.inicio) / 1000)), 1000);
+    navigator.wakeLock?.request('screen').then((w) => { estado.wake = w; }).catch(() => {});
+    consultar();
+  }
+
+  function pintarReloj(seg) {
+    const pct = Math.min(95, Math.round((1 - Math.exp(-seg / 70)) * 100));
+    $('avance-relleno').style.width = pct + '%';
+    $('avance').setAttribute('aria-valuenow', String(pct));
+    $('tiempo').textContent = `Llevamos ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+    $('p-espera').textContent = seg > 170
+      ? 'Está tardando un poco más de lo normal, pero seguimos trabajando. No cierres esta pantalla.'
+      : 'Tarda como 2 minutos. Puedes dejar esta pantalla abierta; aquí te aviso.';
+  }
+
+  function pintarPasos(job) {
+    const notas = job.pasos.filter((p) => p.tipo === 'nota');
+    for (const n of notas.slice(estado.notas)) {
+      const li = el('li', n.ok ? '' : 'mal');
+      li.appendChild(el('span', 'marca-ok', n.ok ? '✓' : '↻'));
+      const d = el('div');
+      d.appendChild(el('span', 'quien', n.nombre));
+      d.appendChild(el('span', 'que', n.titulo));
+      if (n.detalle) d.appendChild(el('span', 'detalle', n.detalle));
+      li.appendChild(d);
+      $('lista-pasos').appendChild(li);
+    }
+    estado.notas = notas.length;
+    const ultimo = job.pasos[job.pasos.length - 1];
+    let txt;
+    if (job.status === 'en_cola') txt = job.posicion > 1 ? `Hay ${job.posicion - 1} ${job.posicion - 1 === 1 ? 'video' : 'videos'} antes que el tuyo. Ya casi te toca.` : 'En un momento empezamos…';
+    else if (ultimo && ultimo.tipo === 'paso') txt = ultimo.texto;
+    else txt = notas.length ? 'Siguiente paso…' : 'Empezando…';
+    if ($('paso-actual-txt').textContent !== txt) $('paso-actual-txt').textContent = txt;
+  }
+
+  let fallos = 0;
+  async function consultar() {
+    clearTimeout(estado.timer);
+    const id = estado.jobId; if (!id) return;
+    let job;
+    try { job = await api('/api/jobs/' + id); fallos = 0; }
+    catch (e) {
+      if (id !== estado.jobId) return;
+      if (e.status === 404) { store.set(LS.job, null); return terminar('error', 'No encontré tu video. Puede que ya se haya borrado (los guardamos un día). Vamos a hacerlo de nuevo.'); }
+      fallos++;
+      if (fallos === 3) $('paso-actual-txt').textContent = 'Se fue la señal un momento. Sigo intentando; tu video no se pierde…';
+      estado.timer = setTimeout(consultar, 3000);
+      return;
+    }
+    if (id !== estado.jobId) return;
+    if (job.status === 'trabajando' && typeof job.segundos === 'number') estado.inicio = Date.now() - job.segundos * 1000;
+    if (job.status === 'en_cola') estado.inicio = Date.now();
+    pintarPasos(job);
+    if (job.status === 'en_cola' || job.status === 'trabajando') { estado.timer = setTimeout(consultar, 2000); return; }
+    if (job.status === 'listo') return terminar('listo', job);
+    if (job.status === 'no_entregable') return terminar('no', job);
+    terminar('error', job.error || 'Algo falló mientras hacíamos tu video. Inténtalo otra vez.');
+  }
+
+  function terminar(tipo, dato) {
+    clearTimeout(estado.timer); clearInterval(estado.reloj);
+    estado.wake?.release?.().catch(() => {}); estado.wake = null;
+    if (tipo === 'error') { $('p-error').textContent = dato; store.set(LS.job, null); vista('v-error'); return; }
+    if (tipo === 'no') { pintarNoEntregable(dato.resultado); vista('v-no'); return; }
+    pintarResultado(dato.resultado);
+    vista('v-resultado');
+    if (document.hidden) document.title = '✓ Tu video está listo — Ponlo en venta';
+  }
+
+  // ---------- 4. resultado ----------
+  function pintarBitacora(lista, bitacora) {
+    lista.textContent = '';
+    for (const b of bitacora || []) {
+      const li = el('li', b.ok ? '' : 'mal');
+      li.appendChild(el('span', 'quien', b.nombre));
+      if (b.rol) li.appendChild(el('span', 'rol', b.rol.charAt(0).toUpperCase() + b.rol.slice(1) + '.'));
+      li.appendChild(el('span', 'hizo', b.hizo));
+      if (b.porque) li.appendChild(el('span', 'porque', 'Por qué: ' + b.porque));
+      lista.appendChild(li);
+    }
+  }
+
+  function pintarResultado(r) {
+    estado.resultado = r;
+    const v = $('video');
+    v.poster = r.video.poster; v.src = r.video.url; v.load();
+    $('btn-descargar').href = r.video.url + '&descargar=1';
+    const p = r.publicacion || {};
+    const m = $('txt-market'); m.textContent = '';
+    m.appendChild(el('b', '', p.titulo || '')); m.appendChild(document.createTextNode(p.descripcion || ''));
+    $('txt-whats').textContent = p.whatsapp || '';
+
+    const tips = $('lista-tips'); tips.textContent = '';
+    for (const s of r.sugerencias || []) {
+      const li = el('li');
+      li.appendChild(el('span', 'tip', s.tip));
+      if (s.why) li.appendChild(el('span', 'why', s.why));
+      if (s.source && /^https:\/\//.test(s.source)) {
+        const a = el('a', '', 'Ver la fuente'); a.href = s.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        li.appendChild(a);
+      }
+      tips.appendChild(li);
+    }
+    show($('panel-tips'), (r.sugerencias || []).length > 0);
+
+    pintarBitacora($('lista-bitacora'), r.bitacora);
+    const dec = $('lista-decisiones'); dec.textContent = '';
+    for (const d of r.decisiones || []) dec.appendChild(el('li', '', d));
+    show($('bloque-decisiones'), (r.decisiones || []).length > 0);
+
+    show($('f-cambio'), false); show($('gracias'), false); aviso('e-compartir', ''); aviso('e-cambio', '');
+    $('in-cambio').value = '';
+    show($('btn-whats')); show($('btn-cambiar'));
+
+    // Baja el video de una vez para que «Mandar por WhatsApp» lo pueda compartir al primer toque.
+    estado.videoFile = null;
+    const url = r.video.url;
+    fetch(url).then((x) => (x.ok ? x.blob() : null)).then((b) => {
+      if (b && estado.resultado === r) estado.videoFile = new File([b], 'mi-anuncio.mp4', { type: 'video/mp4' });
+    }).catch(() => {});
+  }
+
+  function pintarNoEntregable(r) {
+    estado.resultado = r;
+    $('p-no-motivo').textContent = r.motivo || 'El video no pasó nuestra revisión y preferimos no entregártelo así.';
+    $('p-no-hacer').textContent = r.que_hacer || 'Toma otra foto con buena luz y vuelve a intentarlo.';
+    pintarBitacora($('lista-bitacora-no'), r.bitacora);
+  }
+
+  function pasosPublicar(lista) {
+    const ol = $('gracias-pasos'); ol.textContent = '';
+    for (const t of lista) ol.appendChild(el('li', '', t));
+    show($('gracias'));
+  }
+
+  async function mandarWhatsApp() {
+    const r = estado.resultado; if (!r) return;
+    const texto = r.publicacion?.whatsapp || '';
+    const file = estado.videoFile;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      const copiado = texto ? await copiar(texto) : false;
+      try {
+        await navigator.share({ files: [file], text: texto });
+        aviso('e-compartir', '');
+        pasosPublicar(['Elige WhatsApp y a quién mandarlo (o «Mi estado»).', copiado ? 'Si el mensaje no aparece, mantén el dedo en la caja de texto y toca «Pegar»: ya lo copié por ti.' : 'Escribe o pega tu mensaje.', 'Para Marketplace, descarga el video y copia el texto de arriba.']);
+      } catch (e) {
+        if (e && e.name === 'AbortError') return; // cerró la hoja de compartir
+        respaldoWhatsApp(texto);
+      }
+      return;
+    }
+    respaldoWhatsApp(texto);
+  }
+
+  function respaldoWhatsApp(texto) {
+    // Sin compartir con archivo: se abre WhatsApp con el mensaje y el video se descarga para adjuntarlo.
+    window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+    aviso('e-compartir', 'Abrí WhatsApp con tu mensaje. Desde aquí no puedo adjuntar el video: descárgalo con el botón de abajo y agrégalo en el chat.');
+    pasosPublicar(['Toca «Descargar video».', 'En WhatsApp, toca el clip o el «+» y elige el video.', 'Para Marketplace, sube el mismo video y copia el texto de arriba.']);
+    $('btn-descargar').focus();
+  }
+
+  async function pedirCambio(ev) {
+    ev.preventDefault();
+    const texto = $('in-cambio').value.trim();
+    if (texto.length < 3) { aviso('e-cambio', 'Dime qué le cambio. Por ejemplo: «que el precio se vea más grande».'); $('in-cambio').focus(); return; }
+    aviso('e-cambio', '');
+    const btn = ev.submitter || $('f-cambio').querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      await api(`/api/jobs/${estado.jobId}/cambio`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto }) });
+      $('video').pause();
+      $('txt-cambio').textContent = 'Cámbiale esto: ' + texto; show($('r-cambio'));
+      seguir(estado.jobId);
+    } catch (e) { aviso('e-cambio', e.message); }
+    finally { btn.disabled = false; }
+  }
+
+  // ---------- inicio y navegación ----------
+  function empezarDeNuevo({ conservarTexto = false } = {}) {
+    clearTimeout(estado.timer); clearInterval(estado.reloj);
+    estado.jobId = null; estado.resultado = null; estado.videoFile = null;
+    store.set(LS.job, null);
+    $('video').pause?.(); $('video').removeAttribute('src');
+    if (!conservarTexto) { $('in-texto').value = ''; store.set(LS.borrador, null); }
+    show($('r-foto'), false); show($('r-texto'), false); show($('r-cambio'), false);
+    $('in-foto').value = '';
+    document.title = 'Ponlo en venta — tu video para vender, listo en 2 minutos';
+    vista('v-foto');
+  }
+
+  function reintentar() {
+    // Vuelve al texto con lo que ya había; si la foto sigue en memoria no hay que tomarla otra vez.
+    show($('r-texto'), false); show($('r-cambio'), false);
+    if (estado.foto || (estado.sinFoto && estado.servicios)) pasoTexto();
+    else empezarDeNuevo({ conservarTexto: true });
+  }
+
+  function pedirCodigo() { vista('v-codigo'); $('in-codigo').focus(); }
+
+  async function arrancar() {
+    // Eventos
+    $('in-foto').addEventListener('change', (e) => elegirFoto(e.target.files && e.target.files[0]));
+    $('btn-sin-foto').addEventListener('click', () => {
+      estado.foto = null; estado.sinFoto = true;
+      show($('mini-foto'), false); show($('txt-sin-foto'));
+      pasoTexto();
+    });
+    $('btn-cambiar-foto').addEventListener('click', () => { show($('r-foto'), false); $('in-foto').value = ''; vista('v-foto'); });
+    $('f-texto').addEventListener('submit', enviar);
+    $('in-texto').addEventListener('input', () => store.set(LS.borrador, $('in-texto').value));
+    $('btn-nuevo').addEventListener('click', () => {
+      const enCurso = !$('v-trabajando').hidden || !$('v-resultado').hidden;
+      if (enCurso && !window.confirm('¿Empezar otro video? El que tienes aquí ya no se va a mostrar.')) return;
+      empezarDeNuevo();
+    });
+    $('btn-otro').addEventListener('click', () => empezarDeNuevo());
+    $('btn-reintentar').addEventListener('click', reintentar);
+    $('btn-no-reintentar').addEventListener('click', () => empezarDeNuevo({ conservarTexto: true }));
+    $('btn-whats').addEventListener('click', mandarWhatsApp);
+    $('btn-cambiar').addEventListener('click', () => { show($('f-cambio')); show($('gracias'), false); $('in-cambio').focus(); });
+    $('f-cambio').addEventListener('submit', pedirCambio);
+    pintarChips($('chips-cambio'), CHIPS.cambio, $('in-cambio'));
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-copiar]'); if (!b || !estado.resultado) return;
+      const p = estado.resultado.publicacion || {};
+      const texto = b.dataset.copiar === 'market' ? `${p.titulo || ''}\n\n${p.descripcion || ''}`.trim() : (p.whatsapp || '');
+      const ok = await copiar(texto);
+      tostada(ok ? 'Copiado. Ya lo puedes pegar.' : 'No pude copiarlo. Mantén el dedo sobre el texto y elige «Copiar».');
+    });
+    $('f-codigo').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const codigo = $('in-codigo').value.trim();
+      if (!codigo) return aviso('e-codigo', 'Escribe tu código de acceso.');
+      try {
+        await api('/api/acceso', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) });
+        store.set(LS.codigo, codigo); aviso('e-codigo', '');
+        vista('v-foto');
+      } catch (err) { aviso('e-codigo', err.message); }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      document.title = 'Ponlo en venta — tu video para vender, listo en 2 minutos';
+      if (estado.jobId && !estado.resultado && !$('v-trabajando').hidden) consultar();
+    });
+
+    const borrador = store.get(LS.borrador); if (borrador) $('in-texto').value = borrador;
+
+    let salud = {};
+    try { salud = await api('/api/health'); } catch { /* sin red: se muestra la primera pantalla igual */ }
+    estado.servicios = !!salud.servicios;
+    show($('btn-sin-foto'), estado.servicios);
+
+    // ¿Había un video en camino o ya terminado? Se retoma.
+    const previo = store.get(LS.job);
+    if (previo) {
+      try {
+        const job = await api('/api/jobs/' + previo);
+        estado.jobId = previo;
+        if (job.status === 'listo') { pintarResultado(job.resultado); vista('v-resultado', { foco: false }); return; }
+        if (job.status === 'no_entregable') { pintarNoEntregable(job.resultado); vista('v-no', { foco: false }); return; }
+        if (job.status === 'en_cola' || job.status === 'trabajando') { seguir(previo, { retomando: true }); return; }
+        store.set(LS.job, null);
+      } catch { store.set(LS.job, null); }
+    }
+    if (salud.requiere_codigo && !store.get(LS.codigo)) return pedirCodigo();
+    vista('v-foto', { foco: false });
+  }
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+  arrancar();
+})();
