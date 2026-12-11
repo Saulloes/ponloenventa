@@ -380,7 +380,7 @@
 
   // Los videos de ejemplo de la portada solo corren mientras se ven; con «reducir movimiento» o ahorro de datos se quedan en su imagen, con controles.
   function ejemplos() {
-    const vids = [...document.querySelectorAll('.abanico video')];
+    const vids = [...document.querySelectorAll('.abanico video, .despues video')];
     const quieto = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
     if (quieto || !('IntersectionObserver' in window)) { for (const v of vids) v.controls = true; return; }
     const io = new IntersectionObserver((entradas) => {

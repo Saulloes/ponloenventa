@@ -104,6 +104,7 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - [ ] `npm audit --omit=dev`: 5 avisos altos, todos por `@imgly/background-removal-node` (tar, zod, lodash, su copia de sharp); sin versión corregida. No se forzó nada.
 - [x] Desplegado todo (11-dic 13:50) y prueba real en producción: licuadora lista en 191 s (respaldo). CI en GitHub: primera corrida falló por dos carreras de tiempo en las pruebas; corregidas.
 - [ ] Pendiente menor: el servidor responde «listo» unos ms antes de que `job.json` quede en disco.
+- [x] Escritorio (11-dic tarde): portada con navegación, antes/después con el encargo, «cómo funciona» y cierre; código, encargo y espera en dos columnas. Certificado del dominio sin www reemitido.
 - [x] Vela en la portada: Saúl confirmó (11-dic) que la autorización de la vendedora cubre la portada pública y la imagen de compartir. Se queda.
 - [ ] Cobro (Stripe): idea de Saúl; no entra antes de la entrega. Ver recomendación en la conversación del 11-dic.
 

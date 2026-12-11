@@ -35,6 +35,11 @@
       <i aria-hidden="true"></i>
       <span>Ponlo en venta</span>
     </div>
+    <nav class="nav-portada" aria-label="Secciones">
+      <a href="#ejemplo">Antes y después</a>
+      <a href="#como">Cómo funciona</a>
+      <label class="btn-chico lleno" for="in-foto">Hacer mi video</label>
+    </nav>
     <button type="button" id="btn-nuevo" class="btn-chico" hidden>Empezar otro</button>
   </header>
 
@@ -71,7 +76,7 @@
         <div class="hero-accion panel-foto">
           <label class="btn primario grande" for="in-foto">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
-            <span class="solo-tactil">Tomar o elegir una foto</span><span class="solo-raton">Elegir una foto</span>
+            <span class="solo-tactil">Tomar o elegir una foto</span><span class="solo-raton">Subir una foto</span>
           </label>
           <input id="in-foto" class="oculto-accesible" type="file" accept="image/*">
           <p class="pista">Con buena luz y que se vea completo.</p>
@@ -101,14 +106,53 @@
           <figure><img src="/ejemplos/mac-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
       </div>
-      <ol class="promesas" aria-label="Cómo trabajamos">
+      <section class="franja" id="ejemplo" aria-labelledby="t-ejemplo">
+        <div class="franja-titulo">
+          <p class="ceja">Antes y después</p>
+          <h2 id="t-ejemplo">Una foto de celular y tres renglones. Eso es todo lo que nos dieron.</h2>
+        </div>
+        <div class="antes-despues">
+          <figure class="antes">
+            <img src="/ejemplos/licuadora-original.jpg" alt="Foto casera de una licuadora sobre una mesa de madera, al aire libre" width="720" height="900" loading="lazy">
+            <figcaption>La foto que nos mandaron</figcaption>
+          </figure>
+          <div class="encargo">
+            <p class="encargo-quien">Lo que escribió quien la vende</p>
+            <blockquote>«vendo licuadora philips, sirve perfecto, la compre en 2023 y la use como 5 veces nomas porque me regalaron otra. trae sus 2 vasos, el grande y el chiquito para moler. la doy en 600 pesos, se la pruebo cuando venga por ella»</blockquote>
+            <p class="encargo-nota">Con eso hicimos el video y el texto. El precio, el año y los dos vasos salen tal como los dijo. Es un caso de prueba nuestro, hecho igual que el tuyo.</p>
+          </div>
+          <figure class="despues">
+            <div class="tarjeta"><video muted loop playsinline preload="none" poster="/ejemplos/licuadora.jpg" src="/ejemplos/licuadora.mp4" aria-label="Video terminado de la licuadora"></video></div>
+            <figcaption>El video que entregamos</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="franja gris" id="como" aria-labelledby="t-como">
+        <div class="franja-titulo">
+          <p class="ceja">Cómo funciona</p>
+          <h2 id="t-como">Tres pasos. El tercero lo hacemos nosotros.</h2>
+        </div>
+        <ol class="pasos-como">
+          <li><b>1</b><strong>Toma la foto</strong><span>Con tu celular, como salga. Que se vea completo lo que vendes.</span></li>
+          <li><b>2</b><strong>Cuéntanos qué es y cuánto cuesta</strong><span>Escríbelo como se lo dirías a un cliente. No hay formularios.</span></li>
+          <li><b>3</b><strong>Recibe tu video</strong><span>Vertical, con tu precio, más el texto para Marketplace y el mensaje para WhatsApp.</span></li>
+        </ol>
+      </section>
+
+      <div class="franja-titulo solo">
+        <p class="ceja">Lo que cuidamos</p>
+        <h2>Un anuncio bonito no sirve si no es verdad.</h2>
+      </div>
+      <ol class="promesas" aria-label="Lo que cuidamos">
         <li><b>01</b><strong>Es tu artículo, no uno parecido</strong><span>Le ponemos mejor luz y fondo, y revisamos contra tu foto que siga siendo el mismo.</span></li>
         <li><b>02</b><strong>Solo lo que tú dijiste</strong><span>Precio, estado, envíos: si no lo dijiste, no sale en el anuncio.</span></li>
         <li><b>03</b><strong>Listo en 3 a 5 minutos</strong><span>Video vertical y texto para publicar. Si algo no te gusta, pides el cambio.</span></li>
       </ol>
       <div class="cierre">
+        <h2>¿Qué vas a vender hoy?</h2>
         <p>Solo necesitas la foto y decirnos cuánto cuesta.</p>
-        <label class="btn primario grande" for="in-foto">Empezar con mi foto</label>
+        <label class="btn grande amarillo" for="in-foto">Empezar con mi foto</label>
       </div>
     </section>
 
