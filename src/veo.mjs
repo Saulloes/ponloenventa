@@ -11,7 +11,8 @@ export const VEO_MODELS = {
   standard: process.env.VEO_STD || 'veo-3.1-generate-001',
 };
 
-export async function animate({ imagePath, prompt, outPath, tier = 'fast', seconds = 6, negative, loc = 'us-central1' }) {
+// audio y people solo se encienden para la plantilla de presentador (avatar); para fondos van apagados.
+export async function animate({ imagePath, prompt, outPath, tier = 'fast', seconds = 6, negative, loc = 'us-central1', audio = false, people = false }) {
   const model = VEO_MODELS[tier] || tier;
   const t0 = Date.now();
   const img = imagePath ? await readFile(imagePath) : null; // sin imagen = texto → video (para fondos)
@@ -21,9 +22,9 @@ export async function animate({ imagePath, prompt, outPath, tier = 'fast', secon
       aspectRatio: '9:16',
       durationSeconds: seconds,
       sampleCount: 1,
-      generateAudio: false,
+      generateAudio: audio,
       resolution: '720p',
-      personGeneration: 'dont_allow',
+      personGeneration: people ? 'allow_adult' : 'dont_allow',
       ...(negative ? { negativePrompt: negative } : {}),
     },
   });

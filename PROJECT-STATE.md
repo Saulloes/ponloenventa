@@ -49,10 +49,10 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 
 ## 10-dic 20:35
 - [x] Sugerencia de música al entregar (decisión de Saúl): el video sale sin sonido y la publicación trae «Ponle música al subirlo», con el dato de Meta (2.1× de probabilidad de quedar en el 20 % superior de intención de compra con voz + música; estudio exploratorio de Toluna, verificado en la página de Meta). Va en `result.sugerencias` y en `publicacion.txt`.
-- [x] Caso `samples/mac/` (foto CC0 de Wikimedia Commons + transcripción de la nota de voz libre). **Falta correrlo**: 1Password no autorizó (Touch ID venció dos veces).
+- [x] Caso `samples/mac/` corrido de punta a punta desde la nota de voz real (20:45): ~70 s en total (oído 10.5 · analista 7.9 · recorte 2.5 · director 19.9 · escenógrafo 16.6 · render 10.0 · fidelidad 2.2), 5 escenas, hechos OK, fidelidad 1.138 → 1.139. Ojo: el director agregó «Teclado en inglés / teclas limpias y sin desgaste», que sale de la foto y no de lo que dijo el vendedor: decidir si se permite.
 - Voz (decisión): no se construye botón de grabar con IA. En la web se usa el dictado del teclado del teléfono (gratis e inmediato). `src/transcribe.mjs` se queda como extra ya hecho (US$0.002–0.005 por nota), sin más trabajo.
-- [ ] Budget de 20 USD en Google Cloud: NO creado. Esta Mac no tiene `gcloud` (ni Homebrew) y hace falta que Saúl inicie sesión. Pendiente de que Saúl diga si lo instalo o lo crea en la consola.
-- [ ] UGC con avatar (Saúl lo quiere): primera prueba pendiente con Veo 3.1 (ya tenemos acceso; genera voz) antes de abrir cuenta con otro proveedor.
+- [x] UGC con avatar, primera prueba (20:50, `scripts/avatar-test.mjs`): Veo 3.1 Fast, texto → video con voz, 8 s a 720×1280, 74 s de espera. Personaje ficticio (abogada) dice la frase exacta en español (transcrita de vuelta con Gemini: idéntica). Falta: que Saúl la escuche (acento y labios), costo real en Billing, mantener el MISMO personaje entre videos (imagen de referencia → video) y frases de más de 8 s.
+- Budget: Saúl lo crea en la consola.
 
 ## Pendiente
 - [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
