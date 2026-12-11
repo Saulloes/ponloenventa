@@ -4,9 +4,10 @@
 //        → camarógrafo (Veo anima la foto de estudio) ⇄ verificador → render
 // Respaldo (PEV_STUDIO=off, o si la foto de estudio no pasa dos veces): revisión del recorte → escenógrafo → recorte + composición → medición.
 // Tercer camino (si el recorte no sirve o el respaldo no pasa la medición): la foto ORIGINAL a cuadro completo + rótulos. Siempre fiel.
-import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, access, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { analyze, plan as makePlan, checkFacts, secondPrices, checkClaims, stripClaims, unstatedTerms, checkUnstated, cutTerm, BRAND_TIP } from './agent.mjs';
+import { analyze, plan as plan0, checkFacts, secondPrices, factsWithChanges, checkClaims, stripClaims, unstatedTerms, checkUnstated, cutTerm, BRAND_TIP } from './agent.mjs';
+import { askJSON } from './llm.mjs';
 import { cutout } from './cutout.mjs';
 import { render, renderStudio, renderOriginal } from './render.mjs';
 import { checkCutout, checkFrame, checkSameItem, sameItemSummary, reviewCutout, SILHOUETTE } from './fidelity.mjs';
@@ -61,8 +62,18 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
 }
 
 // Paso 2: dirigir, verificar, renderizar y volver a verificar. Al final el vendedor solo aprueba o pide un cambio.
-export async function finish(state, { log = () => {}, planOverride, reusePlate = false } = {}) {
-  const { p, problems, claims, facts, omitidos } = await direct(state, { log, planOverride });
+export async function finish(state, { log = () => {}, planOverride, reusePlate = false, ask } = {}) {
+  const { p, problems, claims, facts, omitidos } = await direct(state, { log, planOverride, ask });
+  // Si los hechos ya impiden entregar, no se gasta en imagen, Veo ni FFmpeg: el rechazo es un resultado válido, sin MP4.
+  if (problems.length || !claims.ok) {
+    nota(state, 'hechos', 'Detuve la entrega antes de hacer el video: los textos no pasaron la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato que el vendedor no dijo. No se generó imagen ni video.', { ok: false });
+    // Lo que hubiera de una versión anterior en la carpeta de trabajo ya no corresponde a este plan.
+    for (const f of ['video.mp4', 'video.jpg', 'publicacion.txt']) await unlink(path.join(state.workDir, f)).catch(() => {});
+    const result = { entregable: false, rechazo: 'hechos', sugerencias: state.analysis.tips || [], facts, plan: p.data, fact_check: { ok: false, problems, claims }, cutout_check: state.cutout_check,
+      fidelity: { ok: null, omitida: true }, video: null, trace: state.trace, bitacora: state.bitacora };
+    await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
+    return result;
+  }
   // Camino principal: foto de estudio verificada. Si está apagado (PEV_STUDIO=off) o no pasa la revisión, respaldo.
   let out = null;
   if (process.env.PEV_STUDIO === 'off') nota(state, 'estudio', 'Foto de estudio apagada: uso el respaldo (recorte de la foto real sobre el lugar).', 'PEV_STUDIO=off.');
@@ -96,9 +107,11 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
 
 // Director + verificadores de texto (cifras, afirmaciones, marca/modelo/especificación). Solo llamadas de texto: no genera imágenes
 // ni video. Devuelve el plan ya corregido y lo que encontró cada verificador. Lo usa finish() y el lote de solo texto.
-export async function direct(state, { log = () => {}, planOverride } = {}) {
+export async function direct(state, { log = () => {}, planOverride, ask = askJSON } = {}) {
   state.bitacora ||= []; state.trace ||= [];
-  const facts = [...state.analysis.seller_facts];
+  // Hechos = lo que dijo en el encargo + TODOS los cambios que ha pedido después (acumulados, no solo el último).
+  const { facts, bannedPrices, price: precioVigente } = factsWithChanges(state.analysis.seller_facts, state.changes || []);
+  const makePlan = (a) => plan0({ ...a, ask });
   log('Decidiendo cómo presentarlo…');
   // Marca, modelo o especificación que el analista vio en la foto y el vendedor NO dijo: términos vetados, sin modelo.
   const vetados = unstatedTerms(state.analysis, state.sellerText);
@@ -106,7 +119,9 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
   let p = planOverride ? { data: planOverride, meta: { label: 'director (plan reusado)', ms: 0 } } : await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts });
   // Dos precios para lo mismo («400 o lo menos 350»): se publica el primero; el segundo queda vetado para el verificador.
   const banned = secondPrices(state.sellerText);
-  let problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
+  const numOpts = { banned, bannedPrices, sellerText: state.sellerText };
+  let problems = checkFacts(p.data, facts, numOpts);
+  if (precioVigente) nota(state, 'hechos', `El vendedor cambió el precio: ahora vale $${precioVigente}${bannedPrices.length ? ` y el anterior (${bannedPrices.map((n) => '$' + n).join(', ')}) ya no puede aparecer` : ''}.`, 'Los cambios que pidió el vendedor se acumulan: uno nuevo no borra los anteriores.');
   state.trace.push({ ...p.meta, label: p.meta.label === 'plan' ? 'director' : p.meta.label, cost_usd: planOverride ? 0 : llmCost(p.meta) });
   let rechazos = 0;
   if (problems.length && !planOverride) {
@@ -115,7 +130,7 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
     nota(state, 'hechos', `Rechacé el plan: usaba cifras que el vendedor no dio (${problems.map((x) => x.number).join(', ')}). Se lo regresé al director.`, 'Un dato inventado en un anuncio es un reclamo seguro.', { ok: false });
     log('Revisando que no haya datos inventados…');
     p = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
-    problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
+    problems = checkFacts(p.data, facts, numOpts);
     state.trace.push({ ...p.meta, label: 'director (2.º intento)', cost_usd: llmCost(p.meta) });
   }
   nota(state, 'director', `${p.data.scenes.length} escenas (${p.data.scenes.map((s) => s.type).join(' → ')})${p.data.scene ? `; lugar: ${p.data.scene.setting}` : ''}.`, p.data.decisions.join(' '), { ms: p.meta.ms });
@@ -128,7 +143,7 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
   const claims = { ok: true, checked: false, unsupported: [], removed: [], left: [] };
   if (process.env.PEV_CLAIMS !== 'off') {
     const review = async (label) => {
-      const c = await checkClaims({ planData: p.data, facts, sellerText: state.sellerText });
+      const c = await checkClaims({ planData: p.data, facts, sellerText: state.sellerText, ask });
       state.trace.push({ ...c.meta, label, cost_usd: llmCost(c.meta) });
       const found = c.data.unsupported.map((x) => ({ phrase: x.phrase, field: x.field, kind: x.kind === 'dato' ? 'dato' : 'estado' }));
       // Revisión sin modelo: los términos vetados que sigan en lo que ve el comprador se rechazan aunque el revisor no los marque.
@@ -144,13 +159,13 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
         nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo, especificación, envíos o entrega): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
         const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo, especificaciones, envíos, entrega, pago o garantía: ${lista(uns)})`] });
         state.trace.push({ ...p2.meta, label: 'director (corrección de afirmaciones)', cost_usd: llmCost(p2.meta) });
-        const numbers2 = checkFacts(p2.data, facts, { banned, sellerText: state.sellerText });
+        const numbers2 = checkFacts(p2.data, facts, numOpts);
         if (numbers2.length <= problems.length) { p = p2; problems = numbers2; uns = await review('verificador de afirmaciones (2.º intento)'); } // si el nuevo plan trae cifras inventadas, se conserva el anterior y se limpian sus frases
       }
       if (uns.length) {
         const s = stripClaims(p.data, uns, { fallbackHeadline: state.analysis.item_name_guess || '' });
         p.data = s.plan; claims.removed = s.removed; claims.left = s.left;
-        problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText });
+        problems = checkFacts(p.data, facts, numOpts);
       }
       for (const u of checkUnstated(p.data, vetados)) if (!claims.left.includes(u.phrase)) claims.left.push(u.phrase); // no debería quedar ninguno: si queda, no se entrega
       claims.unsupported = uns; claims.ok = claims.left.length === 0;
@@ -169,17 +184,20 @@ export async function direct(state, { log = () => {}, planOverride } = {}) {
   // Con el revisor apagado, la revisión sin modelo de marca/modelo sigue activa.
   if (!claims.checked && !claims.error) {
     const u = checkUnstated(p.data, vetados);
-    if (u.length) { const s = stripClaims(p.data, u, { fallbackHeadline: state.analysis.item_name_guess || '' }); p.data = s.plan; claims.removed = s.removed; claims.left = checkUnstated(p.data, vetados).map((x) => x.phrase); claims.ok = !claims.left.length; problems = checkFacts(p.data, facts, { banned, sellerText: state.sellerText }); }
+    if (u.length) { const s = stripClaims(p.data, u, { fallbackHeadline: state.analysis.item_name_guess || '' }); p.data = s.plan; claims.removed = s.removed; claims.left = checkUnstated(p.data, vetados).map((x) => x.phrase); claims.ok = !claims.left.length; problems = checkFacts(p.data, facts, numOpts); }
   }
   // Las explicaciones al vendedor tampoco nombran la marca supuesta.
   if (vetados.length) p.data.decisions = (p.data.decisions || []).map((d) => vetados.filter((x) => x.kind === 'marca' || x.kind === 'modelo').reduce((t, x) => cutTerm(t, x.value), d)).filter(Boolean);
 
   // El precio que dio el vendedor nunca debe faltar en la publicación (una vez el director lo omitió).
   const precio = (p.data.price_label || '').match(/\d[\d,.]*/)?.[0];
-  if (precio && !p.data.listing.marketplace_description.includes(precio.replace(/[.,]$/, ''))) {
+  if (precio && !problems.length && !p.data.listing.marketplace_description.includes(precio.replace(/[.,]$/, ''))) {
     p.data.listing.marketplace_description = p.data.listing.marketplace_description.trim() + ` Precio: ${p.data.price_label}.`;
     nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
   }
+  // Revisión final, sin modelo, de TODOS los textos (incluido el rótulo del precio) tal como quedaron después de cada corrección.
+  problems = checkFacts(p.data, facts, numOpts);
+  for (const u of checkUnstated(p.data, vetados)) if (!claims.left.includes(u.phrase)) { claims.left.push(u.phrase); claims.ok = false; }
   return { p, problems, claims, facts, omitidos };
 }
 

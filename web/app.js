@@ -367,7 +367,25 @@
 
   function pedirCodigo() { vista('v-codigo'); $('in-codigo').focus(); }
 
+  // Los videos de ejemplo de la portada solo corren mientras se ven; con «reducir movimiento» o ahorro de datos se quedan en su imagen, con controles.
+  function ejemplos() {
+    const vids = [...document.querySelectorAll('.abanico video')];
+    const quieto = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+    if (quieto || !('IntersectionObserver' in window)) { for (const v of vids) v.controls = true; return; }
+    const io = new IntersectionObserver((entradas) => {
+      for (const e of entradas) {
+        if (e.isIntersecting) e.target.play().catch(() => {});
+        else e.target.pause();
+      }
+    }, { threshold: 0.35 });
+    for (const v of vids) io.observe(v);
+  }
+
   async function arrancar() {
+    // Al recargar, la página empieza arriba (el navegador no debe restaurar el scroll de una pantalla que ya cambió).
+    try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch { /* nada */ }
+    window.scrollTo(0, 0);
+    ejemplos();
     // Eventos
     $('in-foto').addEventListener('change', (e) => elegirFoto(e.target.files && e.target.files[0]));
     $('btn-sin-foto').addEventListener('click', () => {

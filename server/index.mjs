@@ -1,16 +1,17 @@
 // Servidor de «Ponlo en venta»: recibe el encargo, lo pone en cola, llama al motor (src/job.mjs → runJob)
 // y sirve la web (web/) y los archivos terminados. Solo node:http + sharp. Corre igual en Linux (Railway) que en la Mac.
 //
-//   POST /api/jobs               multipart o JSON { texto, foto?, plantilla? }  → { id }
+//   POST /api/jobs               multipart o JSON { texto, foto?, plantilla? }  → { id, token }  (token = llave privada del dueño)
 //   GET  /api/jobs/:id           → { status, pasos, resultado? }   (el cliente consulta cada ~2 s)
-//   POST /api/jobs/:id/cambio    { texto } → rehace el video con ese cambio
+//   POST /api/jobs/:id/cambio    { texto, token? } (o cabecera X-Owner-Token) → rehace el video con ese cambio
 //   GET  /files/:id/video.mp4    (con Range) · /files/:id/publicacion.txt · /files/:id/video.jpg
+//        Solo la versión APROBADA vigente (carpeta aprobado/); nunca archivos de trabajo, ni un video rechazado o a medio rehacer.
 //   GET  /api/health
 import http from 'node:http';
 import path from 'node:path';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, writeFile, stat, readdir, rm, copyFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat, readdir, rm, copyFile, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
@@ -20,11 +21,14 @@ const FONT_DIR = path.join(ROOT, 'node_modules', '@fontsource', 'archivo', 'file
 const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data/jobs');
 const PORT = +(process.env.PORT || 8787);
 const FAKE = process.env.PEV_FAKE === '1';
-const FAKE_DIR = path.join(ROOT, 'out', 'vela-3');
+const FAKE_DIR = process.env.PEV_FAKE_DIR ? path.resolve(process.env.PEV_FAKE_DIR) : path.join(ROOT, 'out', 'vela-3');
 const FAKE_MS = +(process.env.PEV_FAKE_MS || 12000);
 const CONCURRENCY = Math.max(1, +(process.env.PEV_CONCURRENCY || 1));
 const MAX_PER_DAY = +(process.env.PEV_MAX_JOBS_PER_DAY || 40);
 const ACCESS_CODE = (process.env.PEV_ACCESS_CODE || '').trim();
+// Llave del dueño para «Cambiar algo». 'required': sin ella no se puede editar (la liga de lectura no basta).
+// Por defecto es compatible con clientes que aún no la mandan: si llega, debe ser la correcta; si no llega, se acepta.
+const OWNER_REQUIRED = process.env.PEV_OWNER_TOKEN === 'required';
 // Plantilla sin foto (servicios / presentador): en pausa; se enciende con PEV_SERVICIOS=on.
 const SERVICIOS = process.env.PEV_SERVICIOS === 'on';
 const JOB_TIMEOUT_MS = +(process.env.PEV_JOB_TIMEOUT_MS || 10 * 60 * 1000);
@@ -38,7 +42,7 @@ class HttpError extends Error { constructor(status, message) { super(message); t
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Access-Code, Range',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Access-Code, X-Owner-Token, Range',
   'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
   'Access-Control-Max-Age': '86400',
 };
@@ -112,6 +116,17 @@ function checkCode(given) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// Llave del dueño: se entrega una sola vez al crear el trabajo; en disco solo queda su hash.
+const hashToken = (t) => createHash('sha256').update(String(t)).digest('hex');
+// → 'dueno' | 'invalido' | 'ausente'
+function ownerState(job, given) {
+  const t = String(given || '').trim();
+  if (!t) return 'ausente';
+  if (!job.token_hash) return 'invalido';
+  const a = Buffer.from(hashToken(t)), b = Buffer.from(job.token_hash);
+  return a.length === b.length && timingSafeEqual(a, b) ? 'dueno' : 'invalido';
+}
+
 // ---------- trabajos ----------
 const jobs = new Map();      // id → job (en memoria; job.json en disco para sobrevivir un reinicio)
 const queue = [];            // ids en espera
@@ -119,6 +134,20 @@ let running = 0;
 let day = { date: '', count: 0 };
 
 const jobDir = (id) => path.join(DATA_DIR, id);
+// Salidas aprobadas, separadas de los archivos de trabajo del motor. /files solo sirve de aquí.
+const OUTPUTS = ['video.mp4', 'video.jpg', 'publicacion.txt'];
+const approvedDir = (id) => path.join(jobDir(id), 'aprobado');
+async function withdraw(job) { // ya no hay versión aprobada (se pidió un cambio, se rechazó o falló)
+  job.aprobada = null;
+  for (const f of OUTPUTS) await unlink(path.join(approvedDir(job.id), f)).catch(() => {});
+}
+async function approve(job) { // la versión actual pasó todas las revisiones: se publican sus salidas
+  await withdraw(job);
+  await mkdir(approvedDir(job.id), { recursive: true });
+  await copyFile(path.join(jobDir(job.id), 'video.mp4'), path.join(approvedDir(job.id), 'video.mp4'));
+  for (const f of OUTPUTS.slice(1)) await copyFile(path.join(jobDir(job.id), f), path.join(approvedDir(job.id), f)).catch(() => {});
+  job.aprobada = job.version;
+}
 const save = (job) => writeFile(path.join(jobDir(job.id), 'job.json'), JSON.stringify(job)).catch(() => {});
 
 function spendDaily() {
@@ -136,6 +165,8 @@ async function loadJob(id) {
       job.status = 'error';
       job.error = 'Se interrumpió el trabajo porque reiniciamos el servicio. Vuelve a intentarlo, por favor.';
     }
+    // Trabajos terminados antes de separar las salidas aprobadas: se publican una vez al cargarlos.
+    if (job.status === 'listo' && job.aprobada === undefined) { await approve(job).catch(() => { job.aprobada = null; }); save(job); }
     jobs.set(id, job);
     return job;
   } catch { return null; }
@@ -158,8 +189,12 @@ const SIMPLE = {
 const SHOW_DETAIL = new Set(['analista', 'director', 'escenografo', 'estudio', 'fotografo']);
 const clean = (s) => String(s || '').replace(/\s*\((?:[^()]*→[^()]*|reusado)\)/g, '').replace(/\s+/g, ' ').trim();
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+// Lo que sale en respuestas públicas no lleva errores crudos del proveedor ni las palabras del vendedor.
+const safe = (s) => String(s || '').replace(/Motivo:\s[\s\S]*$/, 'Motivo: un fallo interno del servicio.').replace(/No pude medir:\s[\s\S]*$/, 'No pude medir el video.');
+const safeNote = (b) => ({ ...b, hizo: b.agente === 'oido' ? 'Transcribí tu audio.' : safe(b.hizo), porque: safe(b.porque) });
 function toPaso(ev) {
   if (ev.type === 'paso') return { tipo: 'paso', texto: clean(ev.texto) };
+  ev = safeNote(ev);
   const rol = String(ev.rol || '');
   const [nombre, titulo] = SIMPLE[ev.agente] || [rol.split(':')[0] || 'Agente', cap(clean(rol.split(':').slice(1).join(':')).replace(/\s*\([^()]*\)/g, '')) || 'Terminó su parte'];
   const p = { tipo: 'nota', agente: ev.agente, nombre, titulo, ok: ev.ok !== false };
@@ -171,26 +206,31 @@ function toPaso(ev) {
   return p;
 }
 
-// Resultado para el cliente: sin rutas del servidor ni detalle interno.
+// Resultado para el cliente: sin rutas del servidor, sin detalle interno ni diagnósticos (fact_check, fidelity, trace, plan, facts).
+// Un rechazo no lleva video ni publicación: son textos y archivos que NO pasaron la revisión.
 function publicResult(job, r) {
   const v = `?v=${job.version}`;
   const base = `/files/${job.id}`;
+  const entregable = r.entregable !== false;
   const out = {
-    entregable: r.entregable !== false,
+    entregable,
     plantilla: r.template,
-    video: { url: `${base}/video.mp4${v}`, poster: `${base}/video.jpg${v}`, duracion: r.video?.duration, ancho: r.video?.width, alto: r.video?.height },
-    publicacion_url: `${base}/publicacion.txt${v}`,
-    publicacion: r.publicacion || {},
+    video: entregable ? { url: `${base}/video.mp4${v}`, poster: `${base}/video.jpg${v}`, duracion: r.video?.duration, ancho: r.video?.width, alto: r.video?.height } : null,
+    ...(entregable ? { publicacion_url: `${base}/publicacion.txt${v}` } : {}),
+    publicacion: entregable ? r.publicacion || {} : {},
     sugerencias: (r.sugerencias || []).map((s) => ({ tip: s.tip, why: s.why, ...(s.source ? { source: s.source } : {}) })),
-    decisiones: r.decisiones || [],
-    bitacora: (r.bitacora || []).map((b) => ({ agente: b.agente, nombre: (SIMPLE[b.agente] || [String(b.rol || '').split(':')[0]])[0], rol: String(b.rol || '').split(':').slice(1).join(':').trim(), hizo: b.hizo, porque: b.porque, ok: b.ok !== false })),
+    decisiones: entregable ? r.decisiones || [] : [],
+    bitacora: (r.bitacora || []).map(safeNote).map((b) => ({ agente: b.agente, nombre: (SIMPLE[b.agente] || [String(b.rol || '').split(':')[0]])[0], rol: String(b.rol || '').split(':').slice(1).join(':').trim(), hizo: b.hizo, porque: b.porque, ok: b.ok !== false })),
     segundos: Math.round((r.ms_total || 0) / 1000),
   };
   if (!out.entregable) {
     const nums = (r.fact_check?.problems || []).map((x) => x.number ?? x).filter(Boolean);
-    if (r.fact_check && r.fact_check.ok === false) {
+    if (nums.length) {
       out.motivo = `El video traía ${nums.length > 1 ? 'unos números' : 'un número'} que tú no nos dijiste${nums.length ? ` (${nums.slice(0, 3).join(', ')})` : ''}. Preferimos no entregarte un anuncio con datos inventados.`;
       out.que_hacer = 'Vuelve a contarnos lo que vendes y escribe los números tal cual: el precio, la medida o lo que quieras que salga.';
+    } else if (r.fact_check && r.fact_check.ok === false) {
+      out.motivo = 'No pudimos comprobar que el anuncio dijera solo lo que tú nos contaste. Preferimos no entregarte un anuncio que afirme algo que no dijiste.';
+      out.que_hacer = 'Vuelve a intentarlo en un momento. Si se repite, cuéntanos lo que vendes con frases cortas: qué es, en qué estado está y cuánto cuesta.';
     } else {
       out.motivo = 'Al revisar el video, tu artículo no se veía igual que en tu foto. Preferimos no entregarte un anuncio que muestre algo distinto a lo que vendes.';
       out.que_hacer = 'Toma otra foto con buena luz, con el artículo completo y sin que lo tape nada, y vuelve a intentarlo.';
@@ -218,6 +258,8 @@ async function fakeRun({ sellerText, workDir, feedback, onEvent }) {
   const notes = r.bitacora || [];
   const step = FAKE_MS / (notes.length || 1);
   if (/\bsimular error\b/i.test(sellerText + ' ' + (feedback || ''))) { await sleep(step); throw new Error('error simulado'); }
+  // Rechazo de hechos: el motor sale antes de hacer video (resultado válido sin MP4).
+  if (/\bsimular rechazo\b/i.test(sellerText + ' ' + (feedback || ''))) { await sleep(step); return { ...r, entregable: false, video: null, fidelity: { ok: null, omitida: true }, fact_check: { ok: false, problems: [{ number: '3', text: '$3' }] }, template: 'producto', publicacion: {}, decisiones: [], ms_total: FAKE_MS }; }
   let last;
   for (const n of notes) {
     if (logs[n.agente] && last !== n.agente) onEvent({ type: 'paso', texto: logs[n.agente] });
@@ -229,7 +271,8 @@ async function fakeRun({ sellerText, workDir, feedback, onEvent }) {
   await copyFile(path.join(FAKE_DIR, 'video.jpg'), path.join(workDir, 'video.jpg')).catch(() => {});
   await copyFile(path.join(FAKE_DIR, 'publicacion.txt'), path.join(workDir, 'publicacion.txt')).catch(() => {});
   const out = { ...r, template: 'producto', publicacion: { titulo: r.plan.listing.marketplace_title, descripcion: r.plan.listing.marketplace_description, whatsapp: r.plan.listing.whatsapp_message }, decisiones: r.plan.decisions || [], ms_total: FAKE_MS };
-  if (/\bsimular no entregable\b/i.test(sellerText)) { out.entregable = false; out.fidelity = { ok: false }; }
+  if (/\bsimular no entregable\b/i.test(sellerText + ' ' + (feedback || ''))) { out.entregable = false; out.fidelity = { ok: false }; } // rechazo de fidelidad: el MP4 queda en la carpeta de trabajo
+  if (/\bsimular fallo interno\b/i.test(sellerText)) out.bitacora = [...notes, { agente: 'estudio', rol: 'Fotógrafo de estudio: simulado', hizo: 'El camino de foto de estudio falló; uso el respaldo.', porque: 'Motivo: Proveedor 403: {"proyecto":"proyecto-ficticio-000"}', ok: false }];
   return out;
 }
 
@@ -259,12 +302,14 @@ async function work(job) {
     await ensureExtras(job, r);
     if (!(await exists(path.join(dir, 'video.mp4'))) && r.entregable !== false) throw new Error('el motor no dejó video.mp4');
     job.resultado = publicResult(job, r);
+    if (job.resultado.entregable) await approve(job); // solo lo aprobado pasa a la carpeta que se sirve
     job.status = job.resultado.entregable ? 'listo' : 'no_entregable';
     console.log(`[job ${job.id}] ${job.status} en ${Math.round((Date.now() - job.inicio) / 1000)} s · costo ${r.costo_usd ?? '?'} USD`);
   } catch (e) {
     console.error(`[job ${job.id}] error:`, e?.stack || e);
     job.status = 'error';
     job.error = friendlyError(e);
+    await withdraw(job);
   } finally {
     clearTimeout(timer);
     job.fin = Date.now();
@@ -293,6 +338,7 @@ async function createJob(req, res) {
   const isJson = ct.includes('application/json');
   const body = await readBody(req, isJson ? 17.5 * 1024 * 1024 : MAX_PHOTO + 512 * 1024);
   let texto, plantilla, codigo, fotoBuf;
+  const token = randomBytes(18).toString('hex');
   if (isJson) {
     let j; try { j = JSON.parse(body.toString('utf8')); } catch { throw new HttpError(400, 'No pude leer lo que enviaste. Inténtalo otra vez.'); }
     ({ texto, plantilla, codigo } = j);
@@ -328,10 +374,10 @@ async function createJob(req, res) {
     if (fotoBuf) await normalizePhoto(fotoBuf, path.join(jobDir(id), 'foto.jpg'));
     spendDaily();
   } catch (e) { await rm(jobDir(id), { recursive: true, force: true }); throw e; }
-  const job = { id, creado: Date.now(), texto, plantilla, foto: !!fotoBuf, version: 1, cambios: 0, status: 'en_cola', pasos: [] };
+  const job = { id, creado: Date.now(), texto, plantilla, foto: !!fotoBuf, version: 1, cambios: 0, status: 'en_cola', pasos: [], aprobada: null, token_hash: hashToken(token) };
   jobs.set(id, job);
   enqueue(job);
-  json(res, 201, { id });
+  json(res, 201, { id, token }); // token: llave privada del dueño; la liga para compartir no la lleva
 }
 
 function jobView(job) {
@@ -347,6 +393,9 @@ async function changeJob(req, res, job) {
   const body = await readBody(req, 64 * 1024);
   let j; try { j = JSON.parse(body.toString('utf8')); } catch { throw new HttpError(400, 'No pude leer lo que enviaste. Inténtalo otra vez.'); }
   if (!checkCode(req.headers['x-access-code'] || j.codigo)) throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.'); // un cambio también gasta
+  // Editar es privado: la liga de lectura (el id) no basta si se exige la llave; una llave equivocada nunca pasa.
+  const owner = ownerState(job, req.headers['x-owner-token'] || j.token);
+  if (owner === 'invalido' || (owner === 'ausente' && OWNER_REQUIRED)) throw new HttpError(403, 'Solo quien hizo este video puede pedirle cambios. Ábrelo desde el mismo teléfono o navegador donde lo hiciste.');
   const texto = String(j.texto || '').trim();
   if (texto.length < 3) throw new HttpError(400, 'Dime qué le cambio. Por ejemplo: «ponle el precio más grande».');
   if (texto.length > 600) throw new HttpError(400, 'El cambio es muy largo. Dímelo en una o dos frases.');
@@ -354,6 +403,7 @@ async function changeJob(req, res, job) {
   if (job.cambios >= MAX_CHANGES) throw new HttpError(429, 'Ya hicimos varios cambios a este video. Empieza uno nuevo, por favor.');
   spendDaily();
   job.cambios++; job.version++; job.cambio = texto; job.resultado = undefined;
+  await withdraw(job); // la versión anterior deja de servirse: el dueño pidió cambiarla
   enqueue(job);
   json(res, 202, { id: job.id });
 }
@@ -380,7 +430,8 @@ async function sendFile(req, res, file, headers = {}) {
   createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
 }
 
-const JOB_FILES = { 'video.mp4': 'video.mp4', 'video.jpg': 'video.jpg', 'publicacion.txt': 'publicacion.txt', 'foto.jpg': 'foto.jpg' };
+// Solo salidas aprobadas. La foto original del vendedor (foto.jpg) es archivo de trabajo: ningún cliente la pide y no se sirve.
+const JOB_FILES = Object.fromEntries(OUTPUTS.map((f) => [f, f]));
 
 async function route(req, res) {
   const url = new URL(req.url, 'http://x');
@@ -413,9 +464,13 @@ async function route(req, res) {
   if (m) {
     const name = JOB_FILES[m[2]];
     if (!isId(m[1]) || !name) throw new HttpError(404, 'No encontré ese archivo.');
+    // Solo la versión aprobada vigente: ni un video rechazado, ni uno en cola o a medio rehacer, ni una versión que ya se cambió.
+    const job = await loadJob(m[1]);
+    const v = url.searchParams.get('v');
+    if (!job || job.status !== 'listo' || job.aprobada !== job.version || (v !== null && v !== '' && v !== String(job.version))) throw new HttpError(404, 'No encontré ese archivo.');
     const headers = { ...CORS, 'Cache-Control': 'private, max-age=3600' };
     if (url.searchParams.has('descargar')) headers['Content-Disposition'] = `attachment; filename="${name === 'video.mp4' ? 'mi-anuncio.mp4' : name === 'publicacion.txt' ? 'mi-publicacion.txt' : name}"`;
-    return sendFile(req, res, path.join(jobDir(m[1]), name), headers);
+    return sendFile(req, res, path.join(approvedDir(m[1]), name), headers);
   }
   if (p.startsWith('/files/')) throw new HttpError(404, 'No encontré ese archivo.');
 

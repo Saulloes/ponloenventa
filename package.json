@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server/index.mjs",
     "start:fake": "PEV_FAKE=1 node server/index.mjs",
-    "demo": "node --env-file-if-exists=.env scripts/demo.mjs"
+    "demo": "node --env-file-if-exists=.env scripts/demo.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "keywords": [],
   "author": "",

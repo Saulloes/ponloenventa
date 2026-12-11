@@ -24,6 +24,20 @@ export function pickTemplate({ template = 'auto', imagePath }) {
   return imagePath ? 'producto' : 'presentador';
 }
 
+// «Cambiar algo»: reusa el análisis guardado y ACUMULA los cambios (cambios.json). El segundo cambio no borra el primero:
+// «ahora $450» y luego «hazlo más corto» sigue siendo $450. analysis.json conserva siempre el encargo original.
+export async function stateWithChange(workDir, feedback) {
+  const state = JSON.parse(await readFile(path.join(workDir, 'analysis.json'), 'utf8'));
+  const file = path.join(workDir, 'cambios.json');
+  const prev = (await exists(file)) ? JSON.parse(await readFile(file, 'utf8')) : [];
+  const changes = [...(Array.isArray(prev) ? prev : []), String(feedback).trim()].filter(Boolean);
+  await writeFile(file, JSON.stringify(changes, null, 2));
+  state.bitacora = []; state.trace = [];
+  state.changes = changes;
+  state.sellerText = `${state.sellerText}\n\nCAMBIOS QUE PIDIÓ EL VENDEDOR DESPUÉS DE VER EL VIDEO (valen todos; si dos se contradicen, vale el más reciente):\n${changes.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
+  return state;
+}
+
 export async function runJob({ sellerText, imagePath, audioPath, workDir, template = 'auto', feedback, onEvent = () => {} }) {
   const t0 = Date.now();
   const log = (texto) => onEvent({ type: 'paso', texto });
@@ -38,11 +52,8 @@ export async function runJob({ sellerText, imagePath, audioPath, workDir, templa
     r = await runPresenter({ sellerText, imagePath, audioPath, workDir, feedback, log, onNote });
   } else {
     let state;
-    const saved = path.join(workDir, 'analysis.json');
-    if (feedback && (await exists(saved))) {
-      state = JSON.parse(await readFile(saved, 'utf8'));
-      state.bitacora = []; state.trace = [];
-      state.sellerText = `${state.sellerText}\n\nCAMBIO QUE PIDIÓ EL VENDEDOR DESPUÉS DE VER EL PRIMER VIDEO: ${feedback}`;
+    if (feedback && (await exists(path.join(workDir, 'analysis.json')))) {
+      state = await stateWithChange(workDir, feedback);
       state.onNote = onNote;
     } else {
       state = await start({ imagePath, sellerText, audioPath, workDir, log, onNote });
@@ -52,6 +63,7 @@ export async function runJob({ sellerText, imagePath, audioPath, workDir, templa
   const out = {
     ...r,
     template: tpl,
+    video: r.video || null, // un rechazo es un resultado válido sin video
     publicacion: { titulo: r.plan.listing.marketplace_title, descripcion: r.plan.listing.marketplace_description, whatsapp: r.plan.listing.whatsapp_message },
     decisiones: r.plan.decisions || [],
     costo_usd: +(r.trace || []).reduce((a, t) => a + (t.cost_usd || 0), 0).toFixed(4),

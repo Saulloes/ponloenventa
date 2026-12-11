@@ -8,15 +8,50 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { vfetch, openapiURL } from './vertex.mjs';
 
-const BACKEND = process.env.PEV_LLM || 'vertex';
+// Proveedores admitidos. Un nombre mal escrito en PEV_LLM NO cae en la CLI local: se rechaza con un error claro.
+export const BACKENDS = ['vertex', 'anthropic', 'claude-cli'];
+export function resolveBackend(name = process.env.PEV_LLM) {
+  const b = String(name ?? '').trim() || 'vertex';
+  if (!BACKENDS.includes(b)) throw new Error(`PEV_LLM="${b}" no es un proveedor admitido. Usa uno de: ${BACKENDS.join(', ')}.`);
+  return b;
+}
+const BACKEND = String(process.env.PEV_LLM ?? '').trim() || 'vertex'; // se valida al llamar (resolveBackend), no al importar
 const MODEL = process.env.PEV_MODEL || (BACKEND === 'vertex' ? 'gemini-4-hydrogen' : 'claude-opus-5-5');
+const RETRIES = /^[0-3]$/.test(process.env.PEV_LLM_RETRIES || '') ? +process.env.PEV_LLM_RETRIES : 1; // reintentos si la respuesta no cumple el schema
 
-export async function askJSON({ system, prompt, images = [], schema, label = 'llm' }) {
+// Validación LOCAL de la respuesta contra el schema original (el proveedor puede no respetarlo): tipos, campos requeridos,
+// enum, y lo mismo dentro de objetos y listas. → lista de errores («$.claims[0].supported: falta»); vacía = válida.
+// No revisa longitudes ni rangos (maxLength, minimum…): eso lo recorta o lo decide quien usa el dato.
+export function validateSchema(data, schema, at = '$') {
+  const errs = [];
+  const is = (t, v) => t === 'object' ? v !== null && typeof v === 'object' && !Array.isArray(v) : t === 'array' ? Array.isArray(v)
+    : t === 'string' ? typeof v === 'string' : t === 'boolean' ? typeof v === 'boolean' : t === 'number' ? typeof v === 'number' && Number.isFinite(v)
+    : t === 'integer' ? Number.isInteger(v) : t === 'null' ? v === null : true;
+  if (!schema || typeof schema !== 'object') return errs;
+  if (schema.type && !is(schema.type, data)) return [`${at}: se esperaba ${schema.type} y llegó ${data === null ? 'null' : Array.isArray(data) ? 'array' : typeof data}`];
+  if (schema.enum && !schema.enum.includes(data)) errs.push(`${at}: valor fuera de las opciones admitidas`);
+  if (schema.type === 'object') {
+    for (const k of schema.required || []) if (data[k] === undefined) errs.push(`${at}.${k}: falta`);
+    for (const [k, sub] of Object.entries(schema.properties || {})) if (data[k] !== undefined) errs.push(...validateSchema(data[k], sub, `${at}.${k}`));
+  }
+  if (schema.type === 'array' && schema.items) data.forEach((v, i) => errs.push(...validateSchema(v, schema.items, `${at}[${i}]`)));
+  return errs;
+}
+
+// `provider` (solo pruebas): función con la misma firma que los proveedores reales; así se simula sin red ni llaves.
+// Respuesta que no cumple el schema → se vuelve a pedir (PEV_LLM_RETRIES, 1 por defecto); si sigue mal, error explícito
+// (code 'LLM_SCHEMA'): nunca se devuelve un dato inválido a quien llama.
+export async function askJSON({ system, prompt, images = [], schema, label = 'llm', provider, retries = RETRIES }) {
   const t0 = Date.now();
-  const out = BACKEND === 'vertex' ? await viaVertex({ system, prompt, images, schema })
-    : BACKEND === 'anthropic' ? await viaApi({ system, prompt, images, schema })
-    : await viaCli({ system, prompt, images, schema });
-  return { data: out.data, meta: { backend: BACKEND, model: out.model || MODEL, ms: Date.now() - t0, usage: out.usage, label } };
+  const backend = provider ? 'simulado' : resolveBackend(BACKEND);
+  const call = provider || (backend === 'vertex' ? viaVertex : backend === 'anthropic' ? viaApi : viaCli);
+  let errors = [];
+  for (let attempt = 1; attempt <= retries + 1; attempt++) {
+    const out = await call({ system, prompt, images, schema });
+    errors = validateSchema(out?.data, schema);
+    if (!errors.length) return { data: out.data, meta: { backend, model: out.model || MODEL, ms: Date.now() - t0, usage: out.usage, label, attempts: attempt } };
+  }
+  throw Object.assign(new Error(`Respuesta inválida del modelo en «${label}» después de ${retries + 1} intento(s): ${errors.slice(0, 3).join('; ')}`), { code: 'LLM_SCHEMA', errors });
 }
 
 function viaCli({ system, prompt, images, schema }) {

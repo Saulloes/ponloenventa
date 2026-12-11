@@ -1,6 +1,6 @@
 // El agente: mira la foto, entiende lo que el vendedor dijo, pregunta solo lo que
 // afecta la venta y luego toma TODAS las decisiones creativas del video.
-import { askJSON } from './llm.mjs';
+import { askJSON, validateSchema } from './llm.mjs';
 import { numberWords, wordNumbers } from './numbers.mjs';
 
 const box = {
@@ -279,8 +279,8 @@ DETALLES TÉCNICOS:
 - detail usa region_index válido; las demás usan -1. bullets vacíos salvo en facts.
 Español de México.`;
 
-export async function plan({ analysis, facts, sellerText }) {
-  return askJSON({
+export async function plan({ analysis, facts, sellerText, ask = askJSON }) {
+  return ask({
     label: 'plan',
     system: PLAN_SYSTEM,
     schema: PLAN_SCHEMA,
@@ -299,21 +299,105 @@ export function secondPrices(sellerText = '') {
   return out;
 }
 
+// ---- Papel de cada cifra: precio, cantidad (con su unidad) o libre ----
+// «3 piezas por $500» da un 3 que es CANTIDAD y un 500 que es PRECIO: el 3 no autoriza «$3» ni el 500 autoriza «500 piezas».
+//   precio   = lleva «$» antes, «pesos/varos» después, o viene tras «precio/cuesta/vale/pido».
+//   cantidad = va seguida de un sustantivo o unidad («3 piezas», «45 minutos», «10%»), o es parte de un código («M1») o de «talla/modelo/año N».
+//   libre    = cifra suelta («las vendo en 3500»): puede ser cualquiera de las dos.
+const PRICE_AFTER = /^\s*(?:pesos?|pesitos|varos|mxn|m\.n\.|d[oó]lares|usd)(?![a-zñ])/i;
+const PRICE_BEFORE = /(?:\$\s*|(?:^|[^a-zñ])(?:precio|cuestan?|valen?|pido|costo)\s*:?\s*(?:(?:es|son|de|en|a)\s+)?\$?\s*)$/i;
+const QTY_BEFORE = /(?:(?:^|[^a-zñ])(?:talla|modelo|ano|numero)\s*:?\s*|#\s*)$/i;
+const NUM_STOP = new Set('y o u e de del la las el los lo a al en por para con sin cada c cu que es son mas menos ni pero si ya negociable negociables fijo fijos neto netos aprox aproximadamente ambos ambas todo todos todas juntos juntas total'.split(' '));
+const MEASURES = Object.fromEntries(Object.entries({
+  cm: 'cm centimetro centimetros', mm: 'mm milimetro milimetros', m: 'm mt mts metro metros', km: 'km kilometro kilometros',
+  kg: 'kg kgs kilo kilos kilogramo kilogramos', g: 'g gr grs gramo gramos', ml: 'ml mililitro mililitros', l: 'l lt lts litro litros', oz: 'oz onza onzas',
+  pulgada: 'pulgada pulgadas pulg in', gb: 'gb gigas', tb: 'tb teras', mb: 'mb megas', mah: 'mah', w: 'w watts watt', v: 'v volts voltios',
+  min: 'min mins minuto minutos', h: 'h hr hrs hora horas', s: 's seg segs segundo segundos', dia: 'dia dias', semana: 'semana semanas', mes: 'mes meses', ano: 'ano anos', '%': '%',
+}).flatMap(([u, ws]) => ws.split(' ').map((w) => [w, u])));
+const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const roleByNext = (after) => { // papel según la palabra que sigue a la cifra
+  if (PRICE_AFTER.test(after)) return { role: 'precio', unit: null };
+  const w = after.match(/^\s*(%|[a-zñ]+)/)?.[1];
+  return w && !NUM_STOP.has(w) ? { role: 'cantidad', unit: MEASURES[w] || null } : { role: 'libre', unit: null };
+};
+// → [{ raw, n, role, unit, before }] una entrada por cada cifra escrita con dígitos.
+export function numTokens(text) {
+  const t = plain(text), out = [];
+  for (const m of t.matchAll(/\d[\d,.]*/g)) {
+    const before = t.slice(Math.max(0, m.index - 32), m.index);
+    const after = /[.,]$/.test(m[0]) ? '' : t.slice(m.index + m[0].length); // «45, bonitos»: lo que sigue ya es otra frase
+    const tok = { raw: String(text).slice(m.index, m.index + m[0].length), n: norm(m[0]), before, role: 'libre', unit: null };
+    if (t.length !== String(text).length) tok.raw = m[0]; // por si quitar acentos movió posiciones
+    if (PRICE_BEFORE.test(before) || PRICE_AFTER.test(after)) tok.role = 'precio';
+    else if (/[a-zñ]$/.test(before) || QTY_BEFORE.test(before)) tok.role = 'cantidad';
+    else Object.assign(tok, roleByNext(after));
+    out.push(tok);
+  }
+  return out;
+}
+// Números con letra, con su papel según la palabra que sigue («tres piezas» = cantidad; «quinientos pesos» = precio).
+function wordTokens(text) {
+  const t = plain(text), out = [];
+  let from = 0;
+  for (const w of numberWords(text)) {
+    const m = new RegExp('(?:^|[^a-zñ])' + w.text.split(' ').join('\\s+') + '(?![a-zñ])').exec(t.slice(from));
+    let r = { role: 'libre', unit: null };
+    if (m) { from += m.index + m[0].length; r = roleByNext(t.slice(from)); }
+    out.push({ n: String(w.value), ...r });
+  }
+  return out;
+}
+
+// Precio nuevo dentro de un cambio que pidió el vendedor («ahora $450», «bájale a 450», «mejor 450 pesos»). → '450' o null.
+// Con dos precios en el mismo cambio vale el primero, igual que en el encargo.
+const PRICE_VERB = /(?:^|[^a-zñ])(?:ahora|mejor|dejal[oa]s?|ponl[oae]s?|bajal[oae]s?|subel[oae]s?|cambial[oae]s?|cambia|queda|sale)\s+(?:el\s+precio\s+)?(?:(?:es|son)\s+)?(?:(?:en|a|de|por)\s+)?$/;
+export function changePrice(text = '') {
+  const second = secondPrices(text);
+  for (const t of numTokens(text)) if (!second.includes(t.n) && (t.role === 'precio' || (t.role === 'libre' && PRICE_VERB.test(t.before)))) return t.n;
+  return null;
+}
+// Hechos que valen después de los cambios que pidió el vendedor (todos, en orden; no solo el último).
+// → { facts, bannedPrices, price }: cada cambio es un hecho dicho por el vendedor; si alguno trae precio nuevo, ese es el vigente
+// y los anteriores quedan vetados como precio (si el encargo traía un solo precio; con varios no se adivina cuál sustituyó).
+export function factsWithChanges(sellerFacts = [], changes = []) {
+  const facts = [...sellerFacts, ...changes.map((c, i) => `Cambio ${i + 1} que pidió el vendedor: ${c}`)];
+  const stated = changes.map(changePrice).filter(Boolean), price = stated.at(-1) || null;
+  const bannedPrices = [];
+  if (price) {
+    const original = [...new Set(numTokens(sellerFacts.join(' \n ')).filter((t) => t.role === 'precio').map((t) => t.n))];
+    for (const n of [...(original.length === 1 ? original : []), ...stated]) if (n !== price && !bannedPrices.includes(n)) bannedPrices.push(n);
+    facts.push(`PRECIO VIGENTE (lo cambió el vendedor): $${price}.${bannedPrices.length ? ` El precio anterior (${bannedPrices.map((n) => '$' + n).join(', ')}) ya no vale: no lo uses.` : ''}`);
+  }
+  return { facts, bannedPrices, price };
+}
+
 // Los números con letra valen igual que con dígitos, en los dos sentidos: «dos» en lo que dijo el vendedor permite «2» en el
 // video, y un «tres» en el video que el vendedor no dijo se rechaza igual que un «3». (sellerText: sus palabras tal cual; de ahí
 // solo se toman los números escritos con letra, porque el analista a veces los omite de los hechos.)
-export function checkFacts(planData, facts, { banned = [], sellerText = '' } = {}) {
-  const joined = facts.join(' ').toLowerCase();
-  const factNums = new Set((joined.match(/\d[\d,.]*/g) || []).map(norm));
-  for (const n of [...wordNumbers(joined), ...wordNumbers(sellerText)]) factNums.add(n);
-  for (const b of banned) factNums.delete(b); // segundo precio: no se publica aunque esté anotado
-  const texts = [planData.headline, planData.price_label, ...planData.scenes.flatMap((s) => [s.title, s.subtitle, ...s.bullets]),
-    planData.listing.marketplace_title, planData.listing.marketplace_description, planData.listing.whatsapp_message];
+// Además del valor se compara el PAPEL: una cifra mostrada como precio debe ser un precio del vendedor (o una cifra libre), y una
+// cantidad con unidad de medida debe traer la misma unidad. bannedPrices: precios que ya no valen (los sustituyó un cambio).
+// → [{ number, text, kind? }]  kind: 'precio' | 'unidad' cuando la cifra existe pero con otro papel.
+export function checkFacts(planData, facts, { banned = [], bannedPrices = [], sellerText = '' } = {}) {
+  let known = [...facts.flatMap((f) => numTokens(f)), ...facts.flatMap((f) => wordTokens(f)), ...wordTokens(sellerText)];
+  known = known.filter((k) => !banned.includes(k.n)); // segundo precio: no se publica aunque esté anotado
+  known = known.filter((k) => !(bannedPrices.includes(k.n) && k.role !== 'cantidad')); // precio sustituido: ya no vale como precio
+  const anyPrice = known.some((k) => k.role !== 'cantidad'); // si ninguna cifra se reconoce como precio, el precio está entre las cantidades sin unidad
+  const fits = (tok, k) => tok.role === 'libre' ? true
+    : tok.role === 'precio' ? k.role !== 'cantidad' || (!anyPrice && !k.unit)
+    : k.role === 'libre' || (k.role === 'cantidad' && (!tok.unit || k.unit === tok.unit));
+  const texts = [['headline', planData.headline], ['price_label', planData.price_label], ...planData.scenes.flatMap((s) => [s.title, s.subtitle, ...(s.bullets || [])]).map((t) => ['', t]),
+    ['', planData.listing.marketplace_title], ['', planData.listing.marketplace_description], ['', planData.listing.whatsapp_message]];
   const problems = [];
-  for (const t of texts) {
-    for (const n of t.match(/\d[\d,.]*/g) || []) if (!factNums.has(norm(n))) problems.push({ number: n, text: t });
+  for (const [field, text] of texts) {
+    const t = String(text || '');
+    for (const tok of numTokens(t)) {
+      if (field === 'price_label' && tok.role === 'libre') tok.role = 'precio'; // en el rótulo del precio, una cifra suelta es el precio
+      const same = known.filter((k) => k.n === tok.n);
+      if (!same.length) problems.push({ number: tok.raw, text: t });
+      else if (!same.some((k) => fits(tok, k))) problems.push({ number: tok.raw, text: t, kind: tok.role === 'precio' ? 'precio' : 'unidad' });
+    }
     // Con letra: desde 2 («un/una» casi siempre es artículo) y sin «par» (un par de tenis no es un dato nuevo).
-    for (const n of numberWords(t)) if (n.value >= 2 && n.text !== 'par' && !factNums.has(String(n.value))) problems.push({ number: n.text, text: t });
+    for (const n of numberWords(t)) if (n.value >= 2 && n.text !== 'par' && !known.some((k) => k.n === String(n.value))) problems.push({ number: n.text, text: t });
   }
   return problems;
 }
@@ -357,7 +441,7 @@ Copia cada frase letra por letra del texto donde aparece. Ante la duda sobre si 
 
 // Textos que ve el comprador, con un identificador estable para cada uno.
 export function planTexts(planData) {
-  const out = [{ field: 'headline', text: planData.headline }];
+  const out = [{ field: 'headline', text: planData.headline }, { field: 'price_label', text: planData.price_label }]; // el rótulo del precio también lo ve el comprador
   planData.scenes.forEach((s, i) => {
     out.push({ field: `scenes[${i}].title`, text: s.title }, { field: `scenes[${i}].subtitle`, text: s.subtitle });
     (s.bullets || []).forEach((b, k) => out.push({ field: `scenes[${i}].bullets[${k}]`, text: b }));
@@ -367,17 +451,22 @@ export function planTexts(planData) {
   return out.filter((t) => String(t.text || '').trim());
 }
 
-// → { data: { unsupported: [{ phrase, field }], claims }, meta }
-export async function checkClaims({ planData, facts, sellerText }) {
+// → { data: { complete: true, unsupported: [{ phrase, field }], claims }, meta }
+// «Revisión completa sin objeciones» (claims: []) NO es lo mismo que «respuesta incompleta» ({} o una afirmación sin `supported`):
+// la segunda lanza un error (code 'REVIEW_INCOMPLETE') y quien llama no entrega. `ask` se puede sustituir en pruebas.
+export async function checkClaims({ planData, facts, sellerText, ask = askJSON }) {
   const texts = planTexts(planData);
-  const r = await askJSON({
+  const r = await ask({
     label: 'afirmaciones',
     system: CLAIMS_SYSTEM,
     schema: CLAIMS_SCHEMA,
     prompt: `LO QUE DIJO EL VENDEDOR, CON SUS PALABRAS:\n"""${sellerText || ''}"""\n\nHECHOS QUE SE ANOTARON DE LO QUE DIJO:\n${facts.map((f) => '- ' + f).join('\n')}\n\nTEXTOS DEL ANUNCIO:\n${texts.map((t) => `[${t.field}] ${t.text}`).join('\n')}\n\nLista las afirmaciones de estado o calidad, los datos específicos (marca, modelo, material, talla, capacidad, año, idioma…) y los compromisos (envíos, entrega, zona, pago, garantía, ofertas, disponibilidad), y si están respaldados. Devuelve el JSON.`,
   });
-  const claims = (r.data.claims || []).filter((c) => c.phrase && c.phrase.trim().length >= 3);
-  return { data: { claims, unsupported: claims.filter((c) => c.supported !== true) }, meta: r.meta };
+  const bad = validateSchema(r?.data, CLAIMS_SCHEMA); // askJSON ya valida; se repite aquí por si `ask` es otro
+  if (bad.length) throw Object.assign(new Error(`La revisión de afirmaciones llegó incompleta: ${bad.slice(0, 3).join('; ')}`), { code: 'REVIEW_INCOMPLETE', errors: bad });
+  // Una afirmación sin respaldo nunca se descarta por corta: solo se ignoran las respaldadas que no dicen nada.
+  const claims = r.data.claims.filter((c) => c.phrase.trim() && (c.supported !== true || c.phrase.trim().length >= 3));
+  return { data: { complete: true, claims, unsupported: claims.filter((c) => c.supported !== true) }, meta: r.meta };
 }
 
 // Quita del plan, sin modelo, las frases sin respaldo. Rótulos: se borra la frase (una viñeta que la contiene se va completa).
@@ -418,6 +507,7 @@ export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {
     let hit = false;
     const short = (get, set) => { const v = cutPhrase(get(), phrase); if (v != null) { set(v); hit = true; } };
     short(() => plan.headline, (v) => { plan.headline = v || fallbackHeadline.slice(0, 32); });
+    short(() => plan.price_label || '', (v) => { plan.price_label = v; });
     for (const s of plan.scenes) {
       short(() => s.title, (v) => { s.title = v; });
       short(() => s.subtitle, (v) => { s.subtitle = v; });

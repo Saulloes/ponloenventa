@@ -31,6 +31,7 @@ r.bitacora.forEach((b) => console.log(`  [${b.rol.split(':')[0]}]${b.ok === fals
 console.log(`\nFACT-CHECK: ${r.fact_check.ok ? 'OK' : JSON.stringify(r.fact_check.problems)}`);
 console.log('TIEMPOS:', r.trace.map((t) => `${t.label} ${(t.ms / 1000).toFixed(1)}s`).join(' · '));
 console.log(`TOTAL: ${(r.trace.reduce((a, t) => a + (t.ms || 0), 0) / 1000).toFixed(0)} s · COSTO ESTIMADO: US$${r.trace.reduce((a, t) => a + (t.cost_usd || 0), 0).toFixed(3)} (${r.trace.filter((t) => t.cost_usd).map((t) => `${t.label} $${t.cost_usd}`).join(', ')})`);
+if (!r.video) { console.log('\nNO SE ENTREGA: los textos no pasaron la revisión; no se hizo video.'); process.exit(2); }
 // Hoja de cuadros para revisar el video de un vistazo: out/<caso>/sheet.jpg
 const { default: ffmpegPath } = await import('ffmpeg-static');
 const { spawnSync } = await import('node:child_process');

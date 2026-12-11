@@ -6,8 +6,21 @@
   <title>Ponlo en venta — tu video para vender, listo en unos minutos</title>
   <meta name="description" content="Sube una foto de lo que vendes, cuéntanos qué es y cuánto cuesta, y recibe un video listo para Marketplace y WhatsApp.">
   <meta name="theme-color" content="#FFFFFF">
+  <link rel="canonical" href="https://www.ponloenventa.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ponlo en venta">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:url" content="https://www.ponloenventa.com/">
+  <meta property="og:title" content="Toma la foto. Nosotros hacemos el video que vende.">
+  <meta property="og:description" content="Sube una foto de lo que vendes, cuéntanos qué es y cuánto cuesta, y recibe un video listo para Marketplace y WhatsApp.">
+  <meta property="og:image" content="https://www.ponloenventa.com/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Ponlo en venta: tres videos de anuncio hechos con una foto de celular.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.png" type="image/png" sizes="48x48">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -26,6 +39,7 @@
   </header>
 
   <main id="hilo" tabindex="-1">
+    <noscript><p class="aviso">Para hacer tu video esta página necesita JavaScript. Actívalo en tu navegador y vuelve a cargarla.</p></noscript>
     <!-- Código de acceso (solo si el servidor lo pide) -->
     <section id="v-codigo" class="momento" hidden aria-labelledby="t-codigo">
       <div class="burbuja ella">
@@ -34,10 +48,18 @@
       </div>
       <form id="f-codigo" class="panel" novalidate>
         <label for="in-codigo">Código de acceso</label>
-        <input id="in-codigo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <input id="in-codigo" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="e-codigo" required>
         <p class="aviso" id="e-codigo" role="alert" hidden></p>
-        <button class="btn primario" type="submit">Entrar</button>
+        <button class="btn primario grande" type="submit">Entrar</button>
       </form>
+      <div class="muestra">
+        <p>Con una foto de tu celular hacemos un video para vender por Marketplace y WhatsApp. Así quedan:</p>
+        <div class="muestra-fila" aria-hidden="true">
+          <img src="/ejemplos/velas.jpg" alt="" width="360" height="640" loading="lazy">
+          <img src="/ejemplos/tenis.jpg" alt="" width="360" height="640" loading="lazy">
+          <img src="/ejemplos/tamales.jpg" alt="" width="360" height="640" loading="lazy">
+        </div>
+      </div>
     </section>
 
     <!-- 1. ¿Qué quieres vender? -->
@@ -49,33 +71,33 @@
         <div class="hero-accion panel-foto">
           <label class="btn primario grande" for="in-foto">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
-            Tomar o elegir una foto
+            <span class="solo-tactil">Tomar o elegir una foto</span><span class="solo-raton">Elegir una foto</span>
           </label>
           <input id="in-foto" class="oculto-accesible" type="file" accept="image/*">
-          <p class="pista">Que se vea completo y con buena luz. No importa si el fondo es tu mesa.</p>
+          <p class="pista">Con buena luz y que se vea completo.</p>
           <p class="aviso" id="e-foto" role="alert" hidden></p>
           <button type="button" id="btn-sin-foto" class="btn secundario" hidden>No tengo foto, o es un servicio</button>
         </div>
       </div>
-      <div class="abanico" aria-label="Videos hechos con una sola foto de celular">
+      <div class="abanico" role="group" aria-label="Videos de ejemplo, hechos con una sola foto de celular">
         <div class="tarjeta">
-          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/licuadora.jpg" src="/ejemplos/licuadora.mp4" aria-label="Video de ejemplo: licuadora"></video>
+          <video muted loop playsinline preload="none" poster="/ejemplos/licuadora.jpg" src="/ejemplos/licuadora.mp4" aria-label="Video de ejemplo: licuadora"></video>
           <figure><img src="/ejemplos/licuadora-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
-          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/tenis.jpg" src="/ejemplos/tenis.mp4" aria-label="Video de ejemplo: tenis"></video>
+          <video muted loop playsinline preload="none" poster="/ejemplos/tenis.jpg" src="/ejemplos/tenis.mp4" aria-label="Video de ejemplo: tenis"></video>
           <figure><img src="/ejemplos/tenis-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
-          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/velas.jpg" src="/ejemplos/velas.mp4" aria-label="Video de ejemplo: vela artesanal"></video>
+          <video muted loop playsinline preload="none" poster="/ejemplos/velas.jpg" src="/ejemplos/velas.mp4" aria-label="Video de ejemplo: vela artesanal"></video>
           <figure><img src="/ejemplos/velas-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
-          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/tamales.jpg" src="/ejemplos/tamales.mp4" aria-label="Video de ejemplo: tamales"></video>
+          <video muted loop playsinline preload="none" poster="/ejemplos/tamales.jpg" src="/ejemplos/tamales.mp4" aria-label="Video de ejemplo: tamales"></video>
           <figure><img src="/ejemplos/tamales-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
-          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/mac.jpg" src="/ejemplos/mac.mp4" aria-label="Video de ejemplo: computadora"></video>
+          <video muted loop playsinline preload="none" poster="/ejemplos/mac.jpg" src="/ejemplos/mac.mp4" aria-label="Video de ejemplo: computadora"></video>
           <figure><img src="/ejemplos/mac-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
       </div>
@@ -84,13 +106,17 @@
         <li><b>02</b><strong>Solo lo que tú dijiste</strong><span>Precio, estado, envíos: si no lo dijiste, no sale en el anuncio.</span></li>
         <li><b>03</b><strong>Listo en 3 a 5 minutos</strong><span>Video vertical y texto para publicar. Si algo no te gusta, pides el cambio.</span></li>
       </ol>
+      <div class="cierre">
+        <p>Solo necesitas la foto y decirnos cuánto cuesta.</p>
+        <label class="btn primario grande" for="in-foto">Empezar con mi foto</label>
+      </div>
     </section>
 
     <!-- Respuesta de la persona: su foto -->
     <div id="r-foto" class="burbuja yo" hidden>
       <img id="mini-foto" alt="La foto que subiste" hidden>
       <p id="txt-sin-foto" hidden>Es un servicio, sin foto.</p>
-      <button type="button" id="btn-cambiar-foto" class="enlace">Cambiar</button>
+      <button type="button" id="btn-cambiar-foto" class="enlace">Cambiar foto</button>
     </div>
 
     <!-- 2. Cuéntame -->
@@ -101,7 +127,7 @@
       </div>
       <form id="f-texto" class="panel" novalidate>
         <label for="in-texto" id="l-texto">Lo que quieres que diga tu anuncio</label>
-        <textarea id="in-texto" rows="6" maxlength="2000" aria-describedby="pista-mic e-texto" placeholder="Vendo esta vela, la hice yo, huele a canela, cuesta 380…"></textarea>
+        <textarea id="in-texto" rows="5" maxlength="2000" aria-describedby="pista-mic e-texto" placeholder="Vendo esta vela, la hice yo, huele a canela, cuesta 380…"></textarea>
         <p class="pista mic" id="pista-mic">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6-3.5a1 1 0 1 1 2 0 8 8 0 0 1-7 7.9V22h-2v-2.6a8 8 0 0 1-7-7.9 1 1 0 1 1 2 0 6 6 0 0 0 12 0z"/></svg>
           <span>¿No quieres escribir? Toca el <strong>micrófono del teclado de tu teléfono</strong> y díctalo.</span>
@@ -130,7 +156,7 @@
         <div class="barra-avance" role="progressbar" aria-label="Avance del video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="avance"><span id="avance-relleno"></span></div>
         <p class="tiempo" id="tiempo" aria-hidden="true"></p>
       </div>
-      <div class="panel">
+      <div class="panel filete">
         <h2 class="mini-titulo">Tu equipo, paso a paso</h2>
         <ol id="lista-pasos" class="pasos" aria-live="polite" aria-relevant="additions"></ol>
         <p id="paso-actual" class="paso-actual" aria-live="polite"><span class="rueda" aria-hidden="true"></span><span id="paso-actual-txt">En un momento empezamos…</span></p>
