@@ -22,14 +22,14 @@ export async function start({ imagePath, sellerText, workDir, log = () => {} }) 
 export async function finish(state, { log = () => {}, planOverride } = {}) {
   const facts = [...state.analysis.seller_facts];
   log('Decidiendo cómo presentarlo…');
-  let p = planOverride ? { data: planOverride, meta: { label: 'plan (reusado)', ms: 0 } } : await makePlan({ analysis: state.analysis, facts });
+  let p = planOverride ? { data: planOverride, meta: { label: 'plan (reusado)', ms: 0 } } : await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts });
   let problems = checkFacts(p.data, facts);
   state.trace.push(p.meta);
   if (problems.length && !planOverride) {
     log('  cifras no confirmadas: ' + problems.map((x) => x.number).join(', '));
     // Un reintento: el plan usó cifras que el vendedor no dio.
     log('Revisando que no haya datos inventados…');
-    p = await makePlan({ analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
+    p = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
     problems = checkFacts(p.data, facts);
     state.trace.push(p.meta);
   }

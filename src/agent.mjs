@@ -100,7 +100,18 @@ const PLAN_SCHEMA = {
     headline: { type: 'string', maxLength: 32, description: 'Título grande del video, máx ~28 caracteres' },
     price_label: { type: 'string', maxLength: 24, description: 'Precio tal como lo confirmó el vendedor, ej. "$3,500 las dos". "" si no hay precio.' },
     accent_color: { type: 'string', description: 'Color hex #rrggbb para acentos, que combine con el artículo' },
-    background_style: { type: 'string', enum: ['warm_studio', 'cool_studio', 'dark_premium', 'soft_daylight'] },
+    background_style: { type: 'string', enum: ['warm_studio', 'cool_studio', 'dark_premium', 'soft_daylight'], description: 'Fondo liso de respaldo si no se puede generar la escena' },
+    scene: {
+      type: 'object',
+      description: 'El lugar donde se va a ver el artículo. Se genera SOLO el escenario vacío; el artículo real se coloca encima después.',
+      properties: {
+        setting: { type: 'string', maxLength: 90, description: 'En español sencillo, como se lo dirías al vendedor: "sobre una mesa de madera con lucecitas de otoño al fondo"' },
+        veo_prompt: { type: 'string', maxLength: 600, description: 'Prompt en INGLÉS para un modelo de video: escenario VACÍO (superficie + fondo desenfocado + luz), cámara fija, vista desde el mismo ángulo que la foto, centro libre. Nunca menciones el artículo ni objetos parecidos.' },
+        camera_angle: { type: 'string', enum: ['eye_level', 'slightly_above', 'from_above_45', 'top_down'], description: 'Ángulo desde el que se tomó la FOTO; la escena debe coincidir' },
+      },
+      required: ['setting', 'veo_prompt', 'camera_angle'],
+      additionalProperties: false,
+    },
     scenes: {
       type: 'array',
       minItems: 3,
@@ -132,36 +143,49 @@ const PLAN_SCHEMA = {
     },
     decisions: {
       type: 'array',
-      description: 'Explica al vendedor, en 3-6 frases cortas y sin tecnicismos, qué decidiste y por qué (orden, ritmo, qué mostrar de cerca, color, texto).',
+      description: 'Explica al vendedor, en 3-5 frases cortas, qué decidiste y por qué, como se lo dirías a tu tía por WhatsApp. Prohibido: nombres internos (warm_studio, hero, cta), palabras en inglés y jerga de marketing ("llamado a la acción", "captar atención").',
       items: { type: 'string' },
     },
   },
-  required: ['headline', 'price_label', 'accent_color', 'background_style', 'scenes', 'listing', 'decisions'],
+  required: ['headline', 'price_label', 'accent_color', 'background_style', 'scene', 'scenes', 'listing', 'decisions'],
   additionalProperties: false,
 };
 
-const PLAN_SYSTEM = `Eres el director creativo de "Ponlo en venta". Conviertes una foto real de un artículo usado en un video vertical corto (8–15 s) para Facebook Marketplace / Reels / WhatsApp.
-Tú decides el encuadre, el orden, el ritmo, el texto y el estilo. El vendedor solo aporta hechos.
-Principios:
-- Los primeros 2 segundos deciden si alguien se detiene: escena 1 = hero con qué es + precio si existe.
-- Muestra de cerca lo que genera confianza: marca/modelo legible y, si existe, el desgaste real (honestidad vende y evita reclamos).
-- Texto mínimo, grande y legible en celular. Nada de frases vacías ("¡increíble oportunidad!").
-- Usa SOLO hechos confirmados por el vendedor. No inventes cifras, tallas, años, garantías ni accesorios. Cualquier número (en el video Y en la publicación) debe aparecer literalmente en HECHOS CONFIRMADOS. Los números que solo se ven en la foto (modelo, versión, peso, medidas) NO se escriben: un revisor automático rechaza el plan si aparecen.
-- Cierra con escena cta: el precio ya se muestra grande automáticamente; title = llamada a la acción corta (ej. "Mándame mensaje"), subtitle = zona/forma de entrega si se confirmó. No repitas el precio en title.
-- En hero, el titular (headline) y el precio ya se muestran: subtitle aporta algo distinto (estado, cantidad), sin repetir el precio.
-- Sin emojis en los textos del video (sí puedes usarlos con moderación en la publicación).
-- Ritmo: escenas de 1.8–3.2 s. Total 8–15 s.
-- Variedad de movimiento: no repitas el mismo motion en escenas seguidas.
-- Para escenas detail usa region_index válido; para las demás usa region_index = -1. bullets vacíos salvo en facts.
-- El texto de Marketplace: título claro (qué + marca + estado), descripción breve con hechos, honesta sobre el desgaste, y cierre con entrega/contacto.
-Español de México, tono cálido y directo.`;
+const PLAN_SYSTEM = `Eres el director creativo de "Ponlo en venta". Conviertes una foto real de un artículo en un video vertical corto (8–15 s) para Facebook Marketplace / estados de WhatsApp.
+Tú decides el encuadre, el orden, el ritmo, el texto, el lugar y el estilo. El vendedor solo aporta hechos y, a veces, un deseo ("que se vea navideño").
 
-export async function plan({ analysis, facts }) {
+ESTRUCTURA (lo que mejor funciona en anuncios cortos; no la cambies sin razón):
+1. hero (0–2 s): el artículo completo + qué es + precio si existe. En 2 segundos se decide si alguien se detiene.
+2. detail: lo más bonito o lo que da confianza, de cerca (lo hecho a mano, la marca legible, o el desgaste real: la honestidad vende y evita reclamos). Debe mostrar una zona DISTINTA al encuadre del hero.
+3. facts: 2–4 datos que contestan lo que la gente pregunta primero.
+4. (opcional) otro detail solo si enseña algo nuevo y la zona se ve bien en la foto. Si dudas, no lo pongas.
+5. cta: cierre. El precio ya se muestra grande automáticamente; title = invitación corta ("Mándame mensaje"); subtitle = zona/entrega si se confirmó, o algo útil que sí dijo.
+El video se ve SIN SONIDO la mayoría de las veces: todo debe entenderse leyendo. Texto mínimo, grande, 5–7 palabras por pantalla.
+
+LUGAR (scene): elige dónde se vería mejor este artículo según lo que es y lo que pidió el vendedor (temporada, ocasión, para quién). Si pidió dos opciones ("navideña o de otoño"), elige UNA y explica por qué. El escenario se genera vacío y el artículo real se pone encima: el ángulo de la escena debe ser el mismo de la foto, y los colores del fondo deben hacer resaltar el artículo (no competir con él).
+
+DATOS:
+- Usa SOLO hechos confirmados por el vendedor. No inventes cifras, tallas, años, garantías ni accesorios. Cualquier número (en el video Y en la publicación) debe aparecer literalmente en HECHOS CONFIRMADOS. Los números que solo se ven en la foto NO se escriben: un revisor automático rechaza el plan si aparecen.
+- Lo que el vendedor no dijo (zona, envío, medidas) no se menciona ni se insinúa.
+
+VOZ:
+- Los textos suenan a la persona que vende, no a una tienda. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
+- Nada de frases vacías ("¡increíble oportunidad!") ni tono de catálogo ("tengo disponible", "elaborada con").
+- Sin emojis en el video; con moderación en la publicación.
+- Marketplace: título claro (qué es + lo que lo distingue), descripción breve con los hechos, honesta, que cierre invitando a escribir. WhatsApp: como lo mandaría ella a sus clientas.
+
+DETALLES TÉCNICOS:
+- En hero, headline y precio ya se muestran: subtitle aporta algo distinto, sin repetir el precio. En cta no repitas el precio en title.
+- Escenas de 1.8–3.2 s. No repitas el mismo motion en escenas seguidas.
+- detail usa region_index válido; las demás usan -1. bullets vacíos salvo en facts.
+Español de México.`;
+
+export async function plan({ analysis, facts, sellerText }) {
   return askJSON({
     label: 'plan',
     system: PLAN_SYSTEM,
     schema: PLAN_SCHEMA,
-    prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (para decidir encuadre y detalles; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nLO QUE PIDIÓ EL VENDEDOR SOBRE EL ESTILO (tómalo en cuenta; tú decides cómo lograrlo y lo explicas):\n${(analysis.seller_wishes || []).map((f) => '- ' + f).join('\n') || '- (nada)'}\n\nDiseña el video y el texto de la publicación.`,
+    prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (para decidir encuadre y detalles; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nLO QUE DIJO EL VENDEDOR, CON SUS PALABRAS (para la voz; no es fuente de datos nuevos):\n"""${sellerText || ''}"""\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nLO QUE PIDIÓ EL VENDEDOR SOBRE EL ESTILO (tómalo en cuenta; tú decides cómo lograrlo y lo explicas):\n${(analysis.seller_wishes || []).map((f) => '- ' + f).join('\n') || '- (nada)'}\n\nDiseña el video y el texto de la publicación.`,
   });
 }
 

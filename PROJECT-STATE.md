@@ -24,10 +24,20 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - El score del juez (44/110) se lee por partes: hoy solo cuentan «punta a punta» y «agentes hacen el trabajo». No perseguir todavía los puntos de consumidor, video/descripción ni Deska. `vendedor-real` vuelve a correr cuando haya algo que ella pueda usar.
 - Producto final: web app (escritorio y celular) instalable en el teléfono (PWA) primero; app formal después. Un solo backend/cerebro para ambas.
 
+## Cerebro (10-dic noche)
+- [x] Plan creativo con plantilla de anuncio (artículo + qué es + precio en 0–2 s → detalle → datos → cierre; legible sin sonido).
+- [x] El agente decide el lugar (`plan.scene`: descripción para el vendedor + prompt del escenario vacío + ángulo). Con la vela eligió otoño sobre navidad y lo explicó. `scripts/veo-bg-test.mjs` ya usa ese prompt.
+- [x] Voz del vendedor: la publicación conserva sus palabras («calabacitas y hojitas», «huele bien rico») y las decisiones se explican sin jerga.
+- [ ] Revisiones dentro del pipeline: que el agente revise su propio recorte (¿artículo completo?, ¿borde cortado?) y actúe (reintento o aviso), y verificación numérica cuando un modelo toque el artículo. Hoy viven solo en scripts de prueba.
+- [ ] El plan tardó 43.9 s en la última corrida (antes 6–18 s): medir si es el esquema más largo o un reintento.
+- [ ] `camera_angle` salió «slightly_above» y la foto está a ~45°: el plan no ve la foto, solo la descripción. Pasarle la imagen o que el análisis reporte el ángulo.
+- Panel Deska (reglas nuevas): un panel con permiso `agent` (acciones, +3) no puede declarar `network`, y el nuestro necesita red para el backend. Ir por el +7 del panel; el +3 solo con un segundo panel y previa pregunta en el canal de dudas.
+
 ## Pendiente
-- [ ] Commits 5cc053b y 7929a31 salieron con correo personal como autor (ya están en GitHub). Config local corregida. Decisión de Saúl pendiente: reescribir esos 2 commits + force push, o dejarlos.
+- [x] Autor de commits corregido en todo el historial (10-dic, autorizado por Saúl; force push hecho). Hashes nuevos: 79381f8, 534ea3d, 71b7332.
 - **Score del juez (10-dic 19:06): 44/110.** Prioridades que marcó: (1) app web para celular con enlace público, (2) video demo ≤ 2 min + descripción, (3) panel Deska o hacer visible la verificación del agente. Reglas con fuente: `docs/deskathon-reglas.md`. Proceso con agents: `docs/proceso-ia.md`.
-- [ ] Confirmar con el organizador: «Mi equipo» sigue aceptando entregas (una página mostró «El Deskathon terminó»), y requisitos del panel/acciones.
+- [x] «Mi equipo» sigue aceptando entregas (confirmado por Saúl 10-dic). Requisitos del panel ya tienen fuente en `docs/deskathon-reglas.md`.
+- [ ] Preguntar en el canal de dudas del evento: ¿valen +7 y +3 con dos paneles? ¿basta «Load a folder» o hay que publicar el panel?
 - Vendedora de prueba (10-dic): no hay página para ella; vaso «mocho» y flotando; fondo beige y sin música; texto tieso; explicaciones con jerga («warm_studio»).
 - [x] 1Password CLI: desde la sesión de Claude Code en la app de escritorio `op` sí lee la cuenta (10-dic, 18:08).
 - [x] Llave «Ponlo en venta» creada y en 1Password (restringida a Agent Platform API = antes Vertex AI API). Gemini y Veo responden (10-dic).

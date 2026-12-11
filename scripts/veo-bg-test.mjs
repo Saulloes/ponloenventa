@@ -22,7 +22,9 @@ const ff = (argv) => new Promise((res, rej) => { const p = spawn(ffmpegPath, ['-
 
 // 1. Fondo: escenario vacío. En producto real el estilo lo decide el plan creativo; aquí va fijo para la prueba.
 const plate = path.join(out, `plate-${tier}.mp4`);
-const PROMPT = opt('prompt', 'Empty rustic light wooden table top seen from about 45 degrees above, filling the lower two thirds of the frame. Softly blurred cozy autumn background in the upper third with warm bokeh lights. Warm afternoon sunlight slowly drifting across the table, tiny dust particles floating in the light. Locked-off static camera, no camera movement. The center of the table is completely empty: no objects, no products, no candles, no text, no people, no hands.');
+const planned = await readFile(path.join(work, 'result.json'), 'utf8').then((t) => JSON.parse(t).plan.scene, () => null);
+if (planned) console.log('Escena decidida por el agente:', planned.setting);
+const PROMPT = opt('prompt', planned?.veo_prompt ? planned.veo_prompt + ' Locked-off static camera. The center is completely empty: no objects, no products, no text, no people.' : 'Empty rustic light wooden table top seen from about 45 degrees above, filling the lower two thirds of the frame. Softly blurred cozy autumn background in the upper third with warm bokeh lights. Warm afternoon sunlight slowly drifting across the table, tiny dust particles floating in the light. Locked-off static camera, no camera movement. The center of the table is completely empty: no objects, no products, no candles, no text, no people, no hands.');
 let veo = { ms: 0, reused: true };
 const exists = await access(plate).then(() => true, () => false);
 if (!(args.includes('--reuse') && exists)) veo = await animate({ prompt: PROMPT, tier, seconds, outPath: plate, negative: 'objects on the table, product, candle, jar, text, letters, watermark, people, hands, camera movement, zoom' });
