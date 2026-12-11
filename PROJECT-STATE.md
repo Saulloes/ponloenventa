@@ -19,7 +19,13 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - Fotos de velas: vendedora real, autorizó su uso (samples/velas/). Primera prueba: vela-3.
 - Llave Vertex propia del proyecto, nombre «Ponlo en venta», guardada en 1Password.
 
+## Enfoque (Saúl, 10-dic noche)
+- Orden de trabajo: HOY el cerebro/harness del producto (análisis, dirección creativa, revisiones, calidad del anuncio). MAÑANA video pulido y web. Al final: video demo, descripción y panel Deska.
+- El score del juez (44/110) se lee por partes: hoy solo cuentan «punta a punta» y «agentes hacen el trabajo». No perseguir todavía los puntos de consumidor, video/descripción ni Deska. `vendedor-real` vuelve a correr cuando haya algo que ella pueda usar.
+- Producto final: web app (escritorio y celular) instalable en el teléfono (PWA) primero; app formal después. Un solo backend/cerebro para ambas.
+
 ## Pendiente
+- [ ] Commits 5cc053b y 7929a31 salieron con correo personal como autor (ya están en GitHub). Config local corregida. Decisión de Saúl pendiente: reescribir esos 2 commits + force push, o dejarlos.
 - **Score del juez (10-dic 19:06): 44/110.** Prioridades que marcó: (1) app web para celular con enlace público, (2) video demo ≤ 2 min + descripción, (3) panel Deska o hacer visible la verificación del agente. Reglas con fuente: `docs/deskathon-reglas.md`. Proceso con agents: `docs/proceso-ia.md`.
 - [ ] Confirmar con el organizador: «Mi equipo» sigue aceptando entregas (una página mostró «El Deskathon terminó»), y requisitos del panel/acciones.
 - Vendedora de prueba (10-dic): no hay página para ella; vaso «mocho» y flotando; fondo beige y sin música; texto tieso; explicaciones con jerga («warm_studio»).

@@ -10,6 +10,8 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - Commits y push: Saúl autorizó (10-dic-2026) commits frecuentes y push a `main` durante todo el
   Deskathon (hasta el 12-dic 12:00), para que se vea el avance. Antes de cada push corre
   `sh scripts/check-secrets.sh --all` (también hay hook local pre-push). Fuera del evento vuelve la regla general: solo cuando Saúl lo pida.
+- Autor de commits: SIEMPRE `Saúl López <Saulloes@users.noreply.github.com>` (config local del repo). Nunca un correo personal.
+  Antes de cada commit verifica `git config user.email`. No reescribir historial ni hacer force push sin que Saúl lo autorice.
 - El repo es público y lo revisan developers: nada de llaves, IDs de proyectos de otros negocios,
   correos personales ni datos de clientes. Config local en `.env` (ignorado); ejemplo en `.env.example`.
 - Secretos: solo 1Password / variables del proveedor. Nunca en archivos, logs ni commits.
