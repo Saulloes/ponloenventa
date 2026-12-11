@@ -438,6 +438,7 @@ function memoria() {
 }
 
 const largo = (n, base = 'año ñ ') => base.repeat(Math.ceil(n / base.length)).slice(0, n)
+let ID_GUARDADO = 'e1'
 const MUESTRAS = {
   verificar_anuncio: [
     { hechos: ['2 raquetas de tenis', '$3,500 las dos', 'Entrega en Zapopan'], texto: '2 raquetas por $3,500. Garantía de 6 meses.', espera: (r) => r.veredicto === 'rechazado' && r.cifras_sin_respaldo.length === 1 && r.cifras_sin_respaldo[0].cifra === '6' },
@@ -456,9 +457,10 @@ const MUESTRAS = {
     { texto: 'Solo texto, sin hechos.', espera: (r) => r.ok === true },
     { texto: '   ', espera: (r) => r.ok === false && r.error === 'invalid' },
   ],
-  listar_encargos: [{ espera: (r) => r.total === 2 && r.encargos[0].id === 'e2' }],
+  // Los IDs son al azar (cada guardado tiene el suyo; no salen de un contador): el de «leer» se toma de lo que devolvió «listar».
+  listar_encargos: [{ espera: (r) => { ID_GUARDADO = r.encargos[1]?.id; return r.total === 2 && r.encargos.every((e) => /^e\d{1,10}$/.test(e.id)) && r.encargos[0].id !== r.encargos[1].id && r.encargos[0].resumen.startsWith('Solo texto') } }],
   leer_encargo: [
-    { id: 'e1', espera: (r) => r.encontrado === true && r.hechos.length === 2 },
+    { get id() { return ID_GUARDADO }, espera: (r) => r.encontrado === true && r.hechos.length === 2 },
     { id: 'nada', espera: (r) => r.encontrado === false },
   ],
 }

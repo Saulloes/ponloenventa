@@ -179,17 +179,59 @@ const limpiarHechos = (hechos) =>
     .filter(Boolean)
     .slice(0, 20)
 
+// deska.storage escribe una clave a la vez y no tiene «comparar y cambiar»: el índice (leer → agregar → escribir) se puede
+// pisar si dos guardados corren a la vez. Tres defensas, de la más barata a la más general:
+//  1. Cada encargo tiene un ID propio, al azar: no sale del contador del índice, así que dos guardados nunca comparten clave.
+//  2. Dentro de esta página, las escrituras del índice van en fila (una termina antes de que empiece la siguiente).
+//  3. Antes de contestar ok se RELEE el índice: si otra ventana lo pisó, se vuelve a agregar. Sin el encargo en el índice
+//     y en su clave no se anuncia éxito (se borra lo que quedó a medias y se contesta ok:false).
+const filas = new WeakMap()
+function enFila(almacen, tarea) {
+  const p = (filas.get(almacen) || Promise.resolve()).then(tarea, tarea)
+  filas.set(almacen, p.catch(() => {}))
+  return p
+}
+
+// «e» + hasta 10 dígitos al azar (cabe en el id de 12 caracteres del esquema).
+function idNuevo() {
+  let n
+  try {
+    const a = new Uint32Array(2)
+    globalThis.crypto.getRandomValues(a)
+    n = (a[0] * 4294967296 + a[1]) % 1e10
+  } catch {
+    n = Math.floor(Math.random() * 1e10)
+  }
+  return `e${String(n).padStart(10, '0')}`
+}
+
 export async function guardarEncargo(almacen, { texto, hechos }) {
   const limpio = recortar(String(texto ?? '').trim(), 2000)
   if (!limpio) return { ok: false, error: 'invalid' }
-  const indice = await leerIndice(almacen)
-  if (indice.items.length >= MAX_ENCARGOS) return { ok: false, error: 'failed' }
-  const contador = indice.contador + 1
-  const id = `e${contador}`
-  const guardado = new Date().toISOString()
-  await almacen.set(claveDe(id), { id, texto: limpio, hechos: limpiarHechos(hechos), guardado })
-  await almacen.set(CLAVE_INDICE, { contador, items: [...indice.items, { id, guardado }] })
-  return { ok: true, revision: `r${contador}` }
+  return enFila(almacen, async () => {
+    let id = null
+    try {
+      let indice = await leerIndice(almacen)
+      if (indice.items.length >= MAX_ENCARGOS) return { ok: false, error: 'failed' }
+      for (let i = 0; i < 5 && !id; i++) {
+        const candidato = idNuevo()
+        if (!indice.items.some((x) => x.id === candidato) && !(await almacen.get(claveDe(candidato)))) id = candidato
+      }
+      if (!id) return { ok: false, error: 'failed' }
+      const guardado = new Date().toISOString()
+      await almacen.set(claveDe(id), { id, texto: limpio, hechos: limpiarHechos(hechos), guardado })
+      for (let intento = 0; intento < 3; intento++) {
+        if (indice.items.length >= MAX_ENCARGOS) break
+        await almacen.set(CLAVE_INDICE, { contador: indice.contador + 1, items: [...indice.items, { id, guardado }] })
+        indice = await leerIndice(almacen) // se relee: solo lo que de verdad quedó cuenta
+        if (indice.items.some((x) => x.id === id) && (await almacen.get(claveDe(id)))) return { ok: true, revision: `r${indice.contador}.${id.slice(1)}` }
+      }
+    } catch {
+      /* se limpia abajo y se contesta ok:false */
+    }
+    if (id) await almacen.remove(claveDe(id)).catch(() => {})
+    return { ok: false, error: 'failed' }
+  })
 }
 
 export async function encargosCompletos(almacen) {
@@ -215,10 +257,13 @@ export async function leerEncargo(almacen, { id }) {
   return { encontrado: true, id: e.id, texto: recortar(e.texto, 2000), hechos: limpiarHechos(e.hechos), guardado: recortar(e.guardado || '', 30) }
 }
 
-export async function borrarEncargo(almacen, id) {
-  const indice = await leerIndice(almacen)
-  await almacen.set(CLAVE_INDICE, { contador: indice.contador, items: indice.items.filter((i) => i.id !== id) })
-  await almacen.remove(claveDe(id))
+export function borrarEncargo(almacen, id) {
+  // En la misma fila que los guardados: un borrado no pisa el índice de un guardado en curso (ni al revés).
+  return enFila(almacen, async () => {
+    const indice = await leerIndice(almacen)
+    await almacen.set(CLAVE_INDICE, { contador: indice.contador, items: indice.items.filter((i) => i.id !== id) })
+    await almacen.remove(claveDe(id))
+  })
 }
 
 /* ---------- Despacho ---------- */

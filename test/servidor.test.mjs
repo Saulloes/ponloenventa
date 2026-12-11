@@ -7,7 +7,7 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile, mkdir, access } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, access, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
@@ -41,6 +41,8 @@ async function terminar(s, id) {
   throw new Error('el trabajo simulado no terminó');
 }
 const cambio = (s, id, cuerpo, cabeceras = {}) => fetch(`${s.url}/api/jobs/${id}/cambio`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODIGO, ...cabeceras }, body: JSON.stringify(cuerpo) });
+// Carpeta de trabajo del motor de la última versión terminada (job.trabajo en job.json; cada intento corre en la suya).
+const enTrabajo = async (s, id, nombre) => { const job = JSON.parse(await readFile(path.join(s.data, id, 'job.json'), 'utf8')); return path.join(s.data, id, job.trabajo || '', nombre); };
 const archivo = (s, id, nombre, method = 'GET') => fetch(`${s.url}/files/${id}/${nombre}`, { method });
 
 let A, B; // A: compatible (llave opcional). B: llave del dueño obligatoria.
@@ -128,7 +130,7 @@ test('revisión en proceso: mientras se rehace no se sirve ningún video; al ter
   const enProceso = await ver(A, id);
   assert.ok(['en_cola', 'trabajando'].includes(enProceso.status));
   assert.equal(enProceso.resultado, undefined);
-  assert.ok(await existe(path.join(A.data, id, 'video.mp4')), 'el MP4 anterior sigue en la carpeta de trabajo');
+  assert.ok(await existe(await enTrabajo(A, id, 'video.mp4')), 'el MP4 anterior sigue en la carpeta de trabajo');
   for (const f of ['video.mp4', 'video.mp4?v=1', 'video.mp4?v=2', 'video.jpg', 'publicacion.txt'])
     for (const m of ['GET', 'HEAD']) assert.equal((await archivo(A, id, f, m)).status, 404, `${m} ${f} durante la revisión`);
   const j = await terminar(A, id);
@@ -142,7 +144,7 @@ test('versión rechazada por fidelidad: el MP4 existe en trabajo pero GET y HEAD
   const { id } = await crear(A, 'simular no entregable: vendo velas');
   const j = await terminar(A, id);
   assert.equal(j.status, 'no_entregable');
-  assert.ok(await existe(path.join(A.data, id, 'video.mp4')), 'el motor dejó un MP4 rechazado en la carpeta de trabajo');
+  assert.ok(await existe(await enTrabajo(A, id, 'video.mp4')), 'el motor dejó un MP4 rechazado en la carpeta de trabajo');
   for (const f of ['video.mp4', 'video.mp4?v=1', 'video.jpg', 'publicacion.txt'])
     for (const m of ['GET', 'HEAD']) assert.equal((await archivo(A, id, f, m)).status, 404, `${m} ${f}`);
   assert.equal(j.resultado.video, null);
@@ -159,7 +161,7 @@ test('rechazo de hechos sin MP4: es un resultado válido (no un error) en el ser
   assert.equal(j.resultado.entregable, false);
   assert.equal(j.resultado.video, null);
   assert.match(j.resultado.motivo, /número/);
-  assert.equal(await existe(path.join(A.data, id, 'video.mp4')), false);
+  assert.equal(await existe(await enTrabajo(A, id, 'video.mp4')), false);
   assert.equal((await archivo(A, id, 'video.mp4')).status, 404);
 });
 

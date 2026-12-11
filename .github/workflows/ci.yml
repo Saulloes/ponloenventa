@@ -1,0 +1,31 @@
+# CI mínimo: todo corre sin llaves, sin red hacia proveedores y sin gasto (proveedores simulados; ver test/_apoyo.mjs).
+# Solo en main y a mano: check-secrets.sh revisa también el autor de los commits por subir.
+name: CI
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Pruebas deterministas (incluye un render real con FFmpeg, ~1–3 min)
+        run: npm test
+      - name: Paneles de Deska
+        run: node scripts/check-deska.mjs
+      - name: Secretos
+        run: |
+          git config user.email "Saulloes@users.noreply.github.com"
+          sh scripts/check-secrets.sh --all

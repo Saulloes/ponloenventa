@@ -2,7 +2,7 @@
 // Todo con sharp + FFmpeg. Ningún píxel del artículo se genera con IA.
 import sharp from 'sharp';
 import ffmpegPath from 'ffmpeg-static';
-import { spawn } from 'node:child_process';
+import { runProc } from './cancel.mjs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import * as T from './text.mjs';
@@ -28,14 +28,8 @@ const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n 
 const onColor = (hex) => (lum(hex) > 0.6 ? '#111111' : '#ffffff');
 const svgWrap = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${inner}</svg>`;
 
-function run(args) {
-  return new Promise((res, rej) => {
-    const p = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
-    let err = '';
-    p.stderr.on('data', (d) => (err += d));
-    p.on('close', (c) => (c === 0 ? res() : rej(new Error('ffmpeg: ' + err.slice(-1500)))));
-  });
-}
+// FFmpeg con errores de arranque manejados y que muere si el trabajo se cancela (src/cancel.mjs).
+const run = (args) => runProc(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { name: 'ffmpeg' });
 
 async function makeBackground(style, accent, out) {
   const s = STYLES[style];
@@ -217,17 +211,52 @@ function pill({ text, cy, accent, size = 72, weight = 800, padX = 56, padY = 30 
     T.paths(f.lines, { size: f.size, weight, x: W / 2, y: cy + f.size * 0.35, fill: onColor(accent) });
 }
 
+// ---------- Qué textos dibuja DE VERDAD cada renderer ----------
+// La selección de textos vive aquí, en un solo lugar: la usan las capas (textLayers, studioLayers) y la evaluación
+// (scripts/eval.mjs → drawnTexts). Así «el precio está en el video» se comprueba contra lo que se dibuja, no contra lo planeado:
+// el render de tres escenas (foto de estudio u original) NO dibuja las escenas `detail` ni más de 3 datos.
+const sameText = (a, b) => String(a).replace(/\W/g, '').toLowerCase() === String(b).replace(/\W/g, '').toLowerCase();
+// Render con recorte (render): una capa de texto por escena del plan.
+export function sceneTexts(scene, plan) {
+  const title = T.clean(scene.title, 900), sub = T.clean(scene.subtitle, 500);
+  if (scene.type === 'hero') return { head: T.clean(plan.headline || scene.title, 900), sub, price: plan.price_label ? T.clean(plan.price_label, 800) : '' };
+  if (scene.type === 'detail') return { title, sub };
+  if (scene.type === 'facts') return { title, bullets: (scene.bullets || []).slice(0, 4).map((b) => T.clean(b, 600)) };
+  if (scene.type === 'cta') return { price: plan.price_label ? T.clean(plan.price_label, 900) : '', call: title && !sameText(title, plan.price_label || '') ? title : '', sub };
+  return {};
+}
+// Render de tres escenas (renderStudio y renderOriginal): portada, datos (si hay) y cierre. Lo demás del plan no se dibuja.
+export function studioTexts(plan) {
+  const hero = plan.scenes.find((x) => x.type === 'hero') || {}, facts = plan.scenes.find((x) => x.type === 'facts'), cta = plan.scenes.find((x) => x.type === 'cta') || {};
+  const price = T.clean(plan.price_label, 900);
+  const bullets = (facts?.bullets || []).map((b) => T.clean(b, 700)).filter(Boolean).slice(0, 3);
+  const call = T.clean(cta.title, 800);
+  return {
+    hero: { head: T.clean(plan.headline || hero.title, 900), sub: T.clean(hero.subtitle, 600), price },
+    facts: bullets.length ? { title: T.clean(facts?.title, 900) || 'Lo que tienes que saber', bullets } : null,
+    cta: { price, call: call && !sameText(call, price) ? call : 'Mándame mensaje', sub: T.clean(cta.subtitle, 600) },
+  };
+}
+// → lista de textos que ve el comprador en el video, según el camino que se usó: 'recorte' | 'estudio' | 'original'.
+export function drawnTexts(plan, mode) {
+  const flat = (o) => Object.values(o || {}).flat().filter((t) => typeof t === 'string' && t.trim());
+  if (mode === 'recorte') return (plan.scenes || []).flatMap((s) => flat(sceneTexts(s, plan)));
+  const t = studioTexts(plan);
+  return [...flat(t.hero), ...flat(t.facts), ...flat(t.cta)];
+}
+
 function textLayers(scene, plan, st) {
   const accent = plan.accent_color;
   const L = [];
-  const title = T.clean(scene.title, 900), sub = T.clean(scene.subtitle, 500);
+  const tx = sceneTexts(scene, plan);
+  const title = tx.title ?? tx.call ?? '', sub = tx.sub ?? '';
   if (scene.type === 'hero') {
-    const f = T.fit(T.clean(plan.headline || scene.title, 900), { weight: 900, maxW: 940, maxLines: 2, max: 132, min: 60 });
+    const f = T.fit(tx.head, { weight: 900, maxW: 940, maxLines: 2, max: 132, min: 60 });
     const y0 = 330;
     L.push(T.paths(f.lines, { size: f.size, weight: 900, x: W / 2, y: y0, fill: st.ink, lineHeight: 1.02 }));
     const yEnd = y0 + (f.lines.length - 1) * f.size * 1.02;
     if (sub) { const g = T.fit(sub, { weight: 500, maxW: 900, maxLines: 2, max: 46, min: 32 }); L.push(T.paths(g.lines, { size: g.size, weight: 500, x: W / 2, y: yEnd + 80, fill: st.sub, lineHeight: 1.2 })); }
-    if (plan.price_label) L.push(pill({ text: plan.price_label, cy: 1500, accent, size: 84 }));
+    if (tx.price) L.push(pill({ text: tx.price, cy: 1500, accent, size: 84 }));
   } else if (scene.type === 'detail') {
     const f = T.fit(title, { weight: 800, maxW: 820, maxLines: 2, max: 62, min: 40 });
     const g = sub ? T.fit(sub, { weight: 500, maxW: 820, maxLines: 2, max: 40, min: 30 }) : { lines: [], size: 0 };
@@ -243,21 +272,20 @@ function textLayers(scene, plan, st) {
     let y = 1090;
     L.push(T.paths(f.lines, { size: f.size, weight: 900, x: 110, y, anchor: 'start', fill: st.ink }));
     y += (f.lines.length - 1) * f.size * 1.08 + 110;
-    for (const b of scene.bullets.slice(0, 4)) {
-      const g = T.fit(T.clean(b, 600), { weight: 600, maxW: 800, maxLines: 1, max: 54, min: 34 });
+    for (const b of tx.bullets) {
+      const g = T.fit(b, { weight: 600, maxW: 800, maxLines: 1, max: 54, min: 34 });
       L.push(`<circle cx="134" cy="${y - 18}" r="22" fill="${accent}"/><path d="M123 ${y - 18} l8 9 l15 -17" stroke="${onColor(accent)}" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` +
         T.paths(g.lines, { size: g.size, weight: 600, x: 180, y, anchor: 'start', fill: st.ink }));
       y += 92;
     }
   } else if (scene.type === 'cta') {
     let y = 1250;
-    if (plan.price_label) {
-      const f = T.fit(T.clean(plan.price_label, 900), { weight: 900, maxW: 940, maxLines: 1, max: 150, min: 60 });
+    if (tx.price) {
+      const f = T.fit(tx.price, { weight: 900, maxW: 940, maxLines: 1, max: 150, min: 60 });
       L.push(T.paths(f.lines, { size: f.size, weight: 900, x: W / 2, y, fill: st.ink }));
       y += 150;
     }
-    const same = (a, b) => a.replace(/\W/g, '').toLowerCase() === b.replace(/\W/g, '').toLowerCase();
-    if (title && !same(title, plan.price_label || '')) { L.push(pill({ text: title, cy: y, accent, size: 62, weight: 800 })); y += 130; }
+    if (tx.call) { L.push(pill({ text: tx.call, cy: y, accent, size: 62, weight: 800 })); y += 130; }
     if (sub) { const g = T.fit(sub, { weight: 500, maxW: 900, maxLines: 2, max: 46, min: 32 }); L.push(T.paths(g.lines, { size: g.size, weight: 500, x: W / 2, y, fill: st.sub, lineHeight: 1.2 })); }
   }
   return L;
@@ -393,20 +421,19 @@ function brightAccent(hex) {
 
 function studioLayers(kind, plan, accent, box) {
   const L = []; // { svg, at } — at=null: fijo desde el primer cuadro
-  const hero = plan.scenes.find((x) => x.type === 'hero') || {}, facts = plan.scenes.find((x) => x.type === 'facts'), cta = plan.scenes.find((x) => x.type === 'cta') || {};
-  const price = T.clean(plan.price_label, 900);
+  const tx = studioTexts(plan), price = tx.hero.price;
   if (kind === 'hero') {
     L.push({ at: null, svg: vgrad('a', 0, 780, 0.66, 0) + vgrad('b', 1300, H, 0, 0.5) + `<rect width="${W}" height="780" fill="url(#a)"/><rect y="1300" width="${W}" height="${H - 1300}" fill="url(#b)"/>` });
-    const f = T.fit(T.clean(plan.headline || hero.title, 900), { weight: 900, maxW: 960, maxLines: 2, max: 124, min: 64 });
+    const f = T.fit(tx.hero.head, { weight: 900, maxW: 960, maxLines: 2, max: 124, min: 64 });
     const y0 = 250 + f.size * 0.74;
     let svg = T.paths(f.lines, { size: f.size, weight: 900, x: W / 2, y: y0, fill: '#ffffff', lineHeight: 1.04 });
-    const sub = T.clean(hero.subtitle, 600);
+    const sub = tx.hero.sub;
     if (sub) { const g = T.fit(sub, { weight: 600, maxW: 900, maxLines: 2, max: 50, min: 36 }); svg += T.paths(g.lines, { size: g.size, weight: 600, x: W / 2, y: y0 + (f.lines.length - 1) * f.size * 1.04 + 84, fill: '#ffffff', lineHeight: 1.2 }); }
     L.push({ at: 0.15, svg: shadowed(svg) });
     if (price) L.push({ at: 1.1, svg: shadowed(pill({ text: price, cy: Math.max(1480, Math.min(1630, Math.round((box.y + box.h) * H + 110))), accent, size: 96, weight: 900, padX: 64, padY: 34 })) });
   } else if (kind === 'facts') {
-    const bullets = (facts?.bullets || []).map((b) => T.clean(b, 700)).filter(Boolean).slice(0, 3);
-    const f = T.fit(T.clean(facts?.title, 900) || 'Lo que tienes que saber', { weight: 900, maxW: 880, maxLines: 2, max: 88, min: 52 });
+    const bullets = tx.facts?.bullets || [];
+    const f = T.fit(tx.facts?.title || 'Lo que tienes que saber', { weight: 900, maxW: 880, maxLines: 2, max: 88, min: 52 });
     const rows = bullets.map((b) => T.fit(b, { weight: 700, maxW: 750, maxLines: 2, max: 62, min: 42 }));
     const hT = f.lines.length * f.size * 1.08, rowH = (r) => r.lines.length * r.size * 1.16 + 64;
     const total = 46 + hT + 40 + rows.reduce((a, r) => a + rowH(r), 0);
@@ -421,8 +448,7 @@ function studioLayers(kind, plan, accent, box) {
     });
   } else {
     L.push({ at: null, svg: vgrad('c', 800, 1200, 0, 0.86) + `<rect y="800" width="${W}" height="400" fill="url(#c)"/><rect y="1200" width="${W}" height="${H - 1200}" fill="#000" fill-opacity="0.86"/>` });
-    const same = (a, b) => a.replace(/\W/g, '').toLowerCase() === b.replace(/\W/g, '').toLowerCase();
-    const call = T.clean(cta.title, 800) && !same(T.clean(cta.title, 800), price) ? T.clean(cta.title, 800) : 'Mándame mensaje';
+    const call = tx.cta.call;
     let y = 1330;
     if (price) {
       const f = T.fit(price, { weight: 900, maxW: 940, maxLines: 1, max: 220, min: 80 });
@@ -430,7 +456,7 @@ function studioLayers(kind, plan, accent, box) {
       y += 130;
     } else y -= 80;
     L.push({ at: 0.4, svg: pill({ text: call, cy: y, accent, size: 68, weight: 800, padX: 70, padY: 36 }) });
-    const sub = T.clean(cta.subtitle, 600);
+    const sub = tx.cta.sub;
     if (sub) { const g = T.fit(sub, { weight: 600, maxW: 900, maxLines: 2, max: 48, min: 36 }); L.push({ at: 0.65, svg: T.paths(g.lines, { size: g.size, weight: 600, x: W / 2, y: y + 136, fill: '#ffffff', lineHeight: 1.22 }) }); }
   }
   return L;
@@ -508,7 +534,7 @@ export async function renderOriginal({ plan, imagePath, workDir, outPath }) {
 
 async function threeScenes({ plan, base, soft, close, box, heroClip, heroCenter, closeCenter, heroZoom = [1.0, 1.09], workDir, outPath, t0 }) {
   const accent = brightAccent(plan.accent_color);
-  const hasFacts = (plan.scenes.find((x) => x.type === 'facts')?.bullets || []).some((b) => T.clean(b, 700));
+  const hasFacts = !!studioTexts(plan).facts;
   const parts = [
     { name: 'e0_hero', dur: 4, bg: heroClip ? { clip: heroClip } : { still: base, z: heroZoom, cx: heroCenter.x, cy: heroCenter.y }, layers: studioLayers('hero', plan, accent, box) },
     ...(hasFacts ? [{ name: 'e1_datos', dur: 2.8, bg: { still: soft, z: [1.08, 1.02], cx: W / 2, cy: H / 2 }, layers: studioLayers('facts', plan, accent) }] : []),

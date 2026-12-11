@@ -1,7 +1,7 @@
 // Verificador de fidelidad: mide con números (no con opinión de un modelo) que el artículo
 // del video sea el de la foto. Un juez visual ya nos falló una vez; la proporción no miente.
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { runProc } from './cancel.mjs';
 import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -31,7 +31,7 @@ export function checkCutout(cut) {
 export async function checkFrame({ videoPath, at, refRatio, workDir, name = 'fidelidad' }) {
   const t0 = Date.now();
   const frame = path.join(workDir, `${name}_cuadro.jpg`);
-  await new Promise((res, rej) => { const p = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(at), '-i', videoPath, '-frames:v', '1', '-q:v', '2', frame]); p.on('close', (c) => (c ? rej(new Error('ffmpeg ' + c)) : res())); });
+  await runProc(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(at), '-i', videoPath, '-frames:v', '1', '-q:v', '2', frame], { name: 'ffmpeg' });
   const c = await cutout(frame, path.join(workDir, `${name}_recorte.png`));
   const ratio = await mainBlobRatio(c.path); // solo el artículo: los textos del video quedan fuera
   const change = ratio / refRatio - 1;
@@ -39,14 +39,21 @@ export async function checkFrame({ videoPath, at, refRatio, workDir, name = 'fid
 }
 
 // Proporción alto/ancho de la mancha más grande del recorte (el artículo), ignorando textos o botones sueltos.
-async function mainBlobRatio(pngPath) { return (await mainBlob(pngPath)).ratio; }
+// Aquí sí se usa SOLO la mancha mayor: el cuadro viene de un video ya con rótulos, y un rótulo no es una pieza del artículo.
+async function mainBlobRatio(pngPath) { return (await mainBlob(pngPath, { pieces: 'main' })).ratio; }
 
-// La mancha más grande del alfa: proporción, caja (0..1 sobre la imagen recortada) y su silueta normalizada a S×S.
+// El artículo en el alfa del recorte: proporción, caja (0..1 sobre la imagen recortada) y su silueta normalizada a S×S.
+// Un artículo puede ser un CONJUNTO (dos raquetas, una licuadora con su vaso aparte): se conservan todas las piezas
+// significativas, es decir, cada mancha separada con al menos PIECE_MIN del área de la mayor. Lo más chico es ruido del
+// recortador. Antes solo se medía la mancha mayor, y quitar una pieza separada no cambiaba nada en la medición.
+// `pieces: 'main'` (o PEV_FIDELITY_PIECES=main) vuelve a medir solo la mancha mayor.
 const S = 96;
-async function mainBlob(pngPath) {
+const PIECE_MIN = 0.03;
+async function mainBlob(pngPath, { pieces = process.env.PEV_FIDELITY_PIECES === 'main' ? 'main' : 'significant' } = {}) {
   const { data, info } = await sharp(pngPath).extractChannel(3).resize({ width: 240 }).raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height, seen = new Int32Array(W * H);
   let best = null, id = 0;
+  const comps = [];
   for (let i = 0; i < W * H; i++) {
     if (seen[i] || data[i] < 128) continue;
     id++;
@@ -57,23 +64,29 @@ async function mainBlob(pngPath) {
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < W * H && !seen[q] && data[q] >= 128) { seen[q] = id; stack.push(q); }
     }
-    if (!best || n > best.n) best = { n, id, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    const comp = { n, id, x0, y0, x1, y1 };
+    comps.push(comp);
+    if (!best || n > best.n) best = comp;
   }
   if (!best) throw new Error('no encontré el artículo en el cuadro');
+  const keep = pieces === 'main' ? [best] : comps.filter((c) => c.n >= best.n * PIECE_MIN);
+  const ids = new Set(keep.map((c) => c.id));
+  const u = { x0: Math.min(...keep.map((c) => c.x0)), y0: Math.min(...keep.map((c) => c.y0)), x1: Math.max(...keep.map((c) => c.x1)), y1: Math.max(...keep.map((c) => c.y1)) };
+  best = { n: keep.reduce((a, c) => a + c.n, 0), x0: u.x0, y0: u.y0, w: u.x1 - u.x0 + 1, h: u.y1 - u.y0 + 1 };
   // Silueta ALINEADA: la mancha se recorta por su caja y se estira a un cuadro S×S, así las dos siluetas quedan centradas y al
   // mismo tamaño sin importar dónde ni qué tan grande salió el artículo en cada imagen. Se guardan dos versiones:
   //  - sil: el CONTORNO relleno (cada fila y cada columna se rellena entre sus extremos). Es la que decide: el recorte automático
   //    deja huecos distintos en cada imagen (rayos de una rueda, plástico transparente, zonas claras) y eso no es un cambio del artículo;
   //  - silRaw: la máscara tal cual, solo como dato.
   const m = Buffer.alloc(best.w * best.h);
-  for (let y = 0; y < best.h; y++) for (let x = 0; x < best.w; x++) m[y * best.w + x] = seen[(best.y0 + y) * W + best.x0 + x] === best.id ? 255 : 0;
+  for (let y = 0; y < best.h; y++) for (let x = 0; x < best.w; x++) m[y * best.w + x] = ids.has(seen[(best.y0 + y) * W + best.x0 + x]) ? 255 : 0;
   const toS = (buf) => sharp(buf, { raw: { width: best.w, height: best.h, channels: 1 } }).resize(S, S, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer();
   const env = envelope(m, best.w, best.h);
   let envArea = 0; for (const v of env) if (v) envArea++;
   const [silRaw, sil] = await Promise.all([toS(m), toS(env)]);
   const fill = envArea ? best.n / envArea : 0; // qué tanto del contorno está realmente cubierto por la máscara (1 = macizo)
   // Proporción con precisión de la imagen completa (no de la miniatura de 240 px).
-  return { ratio: best.h / best.w, box: { x: best.x0 / W, y: best.y0 / H, w: best.w / W, h: best.h / H }, sil, silRaw, fill, touches: best.x0 === 0 || best.y0 === 0 || best.x0 + best.w >= W || best.y0 + best.h >= H };
+  return { ratio: best.h / best.w, box: { x: best.x0 / W, y: best.y0 / H, w: best.w / W, h: best.h / H }, sil, silRaw, fill, pieces: keep.length, touches: best.x0 === 0 || best.y0 === 0 || best.x0 + best.w >= W || best.y0 + best.h >= H };
 }
 // Contorno relleno de una máscara: un píxel queda dentro si está entre los extremos de su fila Y entre los de su columna.
 function envelope(m, w, h) {
@@ -106,7 +119,7 @@ function iou(a, b, maxShift = 3) {
 // Solo para pruebas y diagnóstico: silueta alineada entre dos recortes PNG ya guardados.
 export async function silhouetteOf(pngA, pngB) {
   const [A, B] = await Promise.all([mainBlob(pngA), mainBlob(pngB)]);
-  return { aligned: +iou(A.sil, B.sil).toFixed(3), raw: +iou(A.silRaw, B.silRaw, 0).toFixed(3), change_pct: +((B.ratio / A.ratio - 1) * 100).toFixed(1), fill: [+A.fill.toFixed(2), +B.fill.toFixed(2)] };
+  return { aligned: +iou(A.sil, B.sil).toFixed(3), raw: +iou(A.silRaw, B.silRaw, 0).toFixed(3), change_pct: +((B.ratio / A.ratio - 1) * 100).toFixed(1), fill: [+A.fill.toFixed(2), +B.fill.toFixed(2)], pieces: [A.pieces, B.pieces] };
 }
 
 // 3. ¿Es EL MISMO artículo? Para imágenes o cuadros hechos por un modelo (foto de estudio, clip de Veo).
@@ -180,7 +193,7 @@ function boxIoU(a, b) {
 }
 
 // Mide el artículo en una imagen: recorte + mancha principal. Con `within` (caja 0..1) mide solo dentro de esa zona.
-async function measure(imgPath, outPng, { within, cut } = {}) {
+async function measure(imgPath, outPng, { within, cut, cutter = cutout } = {}) {
   const m = await sharp(imgPath).metadata();
   let src = imgPath, off = { x: 0, y: 0, w: 1, h: 1 };
   if (within) {
@@ -190,12 +203,12 @@ async function measure(imgPath, outPng, { within, cut } = {}) {
     src = outPng.replace(/\.png$/, '_zona.jpg');
     await sharp(imgPath).extract(r).jpeg({ quality: 92 }).toFile(src);
   }
-  const c = cut || await cutout(src, outPng);
+  const c = cut || await cutter(src, outPng);
   const bl = await mainBlob(c.path);
   // Caja de la mancha sobre la imagen completa (0..1).
   const inC = { x: (c.bbox.x + bl.box.x * c.bbox.w) / c.source.width, y: (c.bbox.y + bl.box.y * c.bbox.h) / c.source.height, w: bl.box.w * c.bbox.w / c.source.width, h: bl.box.h * c.bbox.h / c.source.height };
   const box = { x: off.x + inC.x * off.w, y: off.y + inC.y * off.h, w: inC.w * off.w, h: inC.h * off.h };
-  return { box, ratio: (box.h * m.height) / (box.w * m.width), sil: bl.sil, silRaw: bl.silRaw, touches: bl.touches };
+  return { box, ratio: (box.h * m.height) / (box.w * m.width), sil: bl.sil, silRaw: bl.silRaw, touches: bl.touches, pieces: bl.pieces };
 }
 
 async function sideBySide(a, boxA, b, boxB, out) {
@@ -208,7 +221,7 @@ async function sideBySide(a, boxA, b, boxB, out) {
 
 // originalCutout (opcional): el recorte de la foto original que ya hizo el pipeline (cutout()), para no repetirlo.
 // → { ok, numeric: { ok, ref_ratio, cand_ratio, change_pct, silhouette_iou, candidate_box, problems }, visual: { ok, differences, verdict }, cost_usd, ms }
-export async function checkSameItem({ originalPath, candidatePath, workDir, name = 'mismo', originalCutout, effort, judge = judgeSame, onlyMeasure = false, silhouetteMin }) {
+export async function checkSameItem({ originalPath, candidatePath, workDir, name = 'mismo', originalCutout, effort, judge = judgeSame, onlyMeasure = false, silhouetteMin, cutter = cutout }) {
   const t0 = Date.now();
   workDir ||= path.dirname(candidatePath);
   await mkdir(workDir, { recursive: true });
@@ -222,8 +235,11 @@ export async function checkSameItem({ originalPath, candidatePath, workDir, name
   const cost = () => +calls.reduce((s, m) => s + llmCost(m), 0).toFixed(4);
   const rate = (mA, mB, method) => {
     const change = mB.ratio / mA.ratio - 1, sil = iou(mA.sil, mB.sil);
-    Object.assign(numeric, { method, ref_ratio: +mA.ratio.toFixed(3), cand_ratio: +mB.ratio.toFixed(3), change_pct: +(change * 100).toFixed(1), tolerance_pct: TOL * 100, silhouette_iou: +sil.toFixed(3), silhouette_raw_iou: +iou(mA.silRaw, mB.silRaw, 0).toFixed(3), silhouette_min: SIL_MIN, silhouette_veto: SIL_VETO, silhouette_doubt: sil < SIL_MIN && sil >= SIL_VETO, candidate_box: mB.box, touches_edge: mB.touches, problems: [] });
+    Object.assign(numeric, { method, ref_ratio: +mA.ratio.toFixed(3), cand_ratio: +mB.ratio.toFixed(3), change_pct: +(change * 100).toFixed(1), tolerance_pct: TOL * 100, silhouette_iou: +sil.toFixed(3), silhouette_raw_iou: +iou(mA.silRaw, mB.silRaw, 0).toFixed(3), silhouette_min: SIL_MIN, silhouette_veto: SIL_VETO, silhouette_doubt: sil < SIL_MIN && sil >= SIL_VETO, candidate_box: mB.box, touches_edge: mB.touches, pieces_original: mA.pieces, pieces_candidate: mB.pieces, problems: [] });
     if (Math.abs(change) > TOL) numeric.problems.push(`proporción alto/ancho ${mA.ratio.toFixed(2)} → ${mB.ratio.toFixed(2)} (${change > 0 ? '+' : ''}${(change * 100).toFixed(1)} %)`);
+    // Conjuntos: si en una imagen hay una pieza separada que en la otra no está (o sobra), no es el mismo conjunto. Se rechaza y
+    // el pipeline cae a un camino que usa la foto del vendedor (recorte real o foto original completa).
+    if (mA.pieces !== mB.pieces) numeric.problems.push(`número de piezas distinto (${mA.pieces} en la foto → ${mB.pieces} en la candidata)`);
     if (sil < SIL_VETO) numeric.problems.push(`silueta distinta (coincide ${Math.round(sil * 100)} %, mínimo ${Math.round(SIL_VETO * 100)} %)`);
     numeric.ok = numeric.problems.length === 0;
   };
@@ -238,8 +254,8 @@ export async function checkSameItem({ originalPath, candidatePath, workDir, name
   let mA, mB, pair;
   try {
     [mA, mB] = await Promise.all([
-      measure(a, path.join(workDir, `${name}_original_recorte.png`), { cut: originalCutout?.path ? originalCutout : undefined }),
-      measure(b, path.join(workDir, `${name}_candidata_recorte.png`)),
+      measure(a, path.join(workDir, `${name}_original_recorte.png`), { cut: originalCutout?.path ? originalCutout : undefined, cutter }),
+      measure(b, path.join(workDir, `${name}_candidata_recorte.png`), { cutter }),
     ]);
     rate(mA, mB, 'recorte de la imagen completa');
     pair = await sideBySide(a, mA.box, b, mB.box, path.join(workDir, `${name}_lado_a_lado.jpg`));
@@ -258,8 +274,8 @@ export async function checkSameItem({ originalPath, candidatePath, workDir, name
     // se repite dentro de la caja donde el juez ubicó el artículo, y el juez vuelve a comparar con ese acercamiento.
     const offA = mA && boxIoU(mA.box, visual.boxes.original) < 0.6, offB = mB && boxIoU(mB.box, visual.boxes.candidate) < 0.6;
     if (offA || offB) {
-      if (offA) mA = await measure(a, path.join(workDir, `${name}_original_recorte2.png`), { within: visual.boxes.original });
-      if (offB) mB = await measure(b, path.join(workDir, `${name}_candidata_recorte2.png`), { within: visual.boxes.candidate });
+      if (offA) mA = await measure(a, path.join(workDir, `${name}_original_recorte2.png`), { within: visual.boxes.original, cutter });
+      if (offB) mB = await measure(b, path.join(workDir, `${name}_candidata_recorte2.png`), { within: visual.boxes.candidate, cutter });
       rate(mA, mB, 'recorte dentro de la caja del artículo (había algo más en la imagen)');
       pair = await sideBySide(a, offA ? visual.boxes.original : mA.box, b, offB ? visual.boxes.candidate : mB.box, path.join(workDir, `${name}_lado_a_lado.jpg`));
       const first = visual;

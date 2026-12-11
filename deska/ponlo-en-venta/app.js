@@ -40,6 +40,7 @@ const VISTAS = ['form', 'progreso', 'resultado', 'problema']
 
 const estado = {
   jobId: null,
+  token: null, // llave del dueño: el servidor la da al crear el trabajo y la pide para «Cambiar algo»
   foto: null, // { blob, url }
   videoBlob: null,
   videoPromesa: null,
@@ -211,7 +212,7 @@ async function enviar() {
     await guardarEstado('codigo', codigo || null)
     const res = await pedir('/api/jobs', { metodo: 'POST', cuerpo, ms: 60000 })
     if (!res || !res.id) throw new Error('El servidor no devolvió el número del trabajo.')
-    seguir(String(res.id))
+    seguir(String(res.id), typeof res.token === 'string' ? res.token : null)
   } catch (err) {
     decir('form-error', explicarFallo(err))
   } finally {
@@ -221,11 +222,14 @@ async function enviar() {
 }
 
 /* ---------- Progreso ---------- */
-function seguir(id) {
+// `token`: la llave del dueño de ESTE trabajo (null en trabajos guardados antes de que existiera). Se guarda con el id
+// para que sobreviva a una recarga del panel.
+function seguir(id, token = estado.jobId === id ? estado.token : null) {
   estado.jobId = id
+  estado.token = token || null
   estado.fallos = 0
   soltarVideo()
-  guardarEstado('trabajo', { id })
+  guardarEstado('trabajo', estado.token ? { id, token: estado.token } : { id })
   $('pasos').replaceChildren()
   $('progreso-titulo').textContent = 'Trabajando en tu anuncio…'
   decir('progreso-nota', '')
@@ -234,19 +238,27 @@ function seguir(id) {
   consultar()
 }
 
+// Una línea por paso. El servidor manda dos formas en `pasos` (server/index.mjs → toPaso):
+//   { tipo: 'paso', texto }                                   etapa que arranca
+//   { tipo: 'nota', agente, nombre, titulo, detalle?, ok }    un agente terminó
+// La bitácora del resultado trae otra: { agente, nombre, rol, hizo, porque, ok } (aquí llega con type: 'nota').
 function lineaDePaso(p) {
   const li = document.createElement('li')
-  if (p && p.type === 'nota') {
+  const esNota = p && (p.tipo === 'nota' || p.type === 'nota')
+  if (esNota) {
     li.className = 'nota'
-    if (p.rol || p.agente) {
+    const quien = p.nombre || p.rol || p.agente
+    if (quien) {
       const rol = document.createElement('span')
       rol.className = 'rol'
-      rol.textContent = `${p.rol || p.agente}: `
+      rol.textContent = `${quien}: `
       li.append(rol)
     }
-    li.append(String(p.hizo || p.texto || ''))
+    li.append(String(p.titulo || p.hizo || p.texto || ''))
+    if (p.titulo && p.detalle) li.append(` — ${p.detalle}`)
     if (p.porque) li.append(` — ${p.porque}`)
-    if (p.ok === true || p.ok === false) {
+    // En el progreso solo se marca lo que NO pasó (el servidor manda ok en todas las notas); en la bitácora, las dos.
+    if (p.ok === false || (p.ok === true && p.tipo !== 'nota')) {
       const marca = document.createElement('span')
       marca.className = p.ok ? 'bien' : 'mal'
       marca.textContent = p.ok ? ' (pasó)' : ' (no pasó)'
@@ -454,7 +466,10 @@ async function pedirCambio() {
   if (!texto) return ($('resultado-nota').textContent = 'Escribe qué quieres cambiar.')
   $('cambio-enviar').disabled = true
   try {
-    const res = await pedir(`/api/jobs/${encodeURIComponent(estado.jobId)}/cambio`, { metodo: 'POST', cuerpo: { texto, ...($('codigo').value.trim() ? { codigo: $('codigo').value.trim() } : {}) }, ms: 60000 })
+    const cuerpo = { texto }
+    if ($('codigo').value.trim()) cuerpo.codigo = $('codigo').value.trim()
+    if (estado.token) cuerpo.token = estado.token // sin llave (trabajo viejo) se manda sin ella
+    const res = await pedir(`/api/jobs/${encodeURIComponent(estado.jobId)}/cambio`, { metodo: 'POST', cuerpo, ms: 60000 })
     $('video').removeAttribute('src')
     $('video').load()
     seguir(String((res && res.id) || estado.jobId))
@@ -479,6 +494,7 @@ function problema({ titulo: cabecera, texto, job }) {
     }),
   )
   estado.jobId = null
+  estado.token = null
   guardarEstado('trabajo', null)
   ver('problema')
   titulo(NOMBRE_PANEL)
@@ -487,6 +503,7 @@ function problema({ titulo: cabecera, texto, job }) {
 function empezarDeNuevo() {
   clearTimeout(estado.reloj)
   estado.jobId = null
+  estado.token = null
   soltarVideo()
   guardarEstado('trabajo', null)
   $('video').removeAttribute('src')
@@ -555,5 +572,5 @@ const [codigo, borrador, trabajo] = await Promise.all(
 )
 if (typeof codigo === 'string') $('codigo').value = codigo
 if (typeof borrador === 'string') $('texto').value = borrador
-if (trabajo && typeof trabajo.id === 'string') seguir(trabajo.id)
+if (trabajo && typeof trabajo.id === 'string') seguir(trabajo.id, typeof trabajo.token === 'string' ? trabajo.token : null)
 else ver('form')

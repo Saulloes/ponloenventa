@@ -3,11 +3,20 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const LS = { job: 'pev.job', codigo: 'pev.codigo', borrador: 'pev.borrador' };
+  const LS = { job: 'pev.job', codigo: 'pev.codigo', borrador: 'pev.borrador', token: 'pev.token' };
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* modo privado */ } },
   };
+
+  // Llave del dueño: el servidor la entrega una sola vez al crear el trabajo y la pide para «Cambiar algo».
+  // Se guarda junto al ID al que pertenece («id:llave»); un trabajo viejo sin llave sigue funcionando sin ella.
+  const llave = {
+    de(id) { const v = store.get(LS.token) || ''; const i = v.indexOf(':'); return i > 0 && v.slice(0, i) === id ? v.slice(i + 1) : null; },
+    guardar(id, token) { store.set(LS.token, token ? `${id}:${token}` : null); },
+  };
+  // Olvida el trabajo guardado (y su llave). Solo cuando de verdad ya no sirve: terminó en error, el servidor dice que no existe, o se empieza otro.
+  function olvidarTrabajo() { store.set(LS.job, null); store.set(LS.token, null); }
 
   const estado = { foto: null, fotoUrl: null, sinFoto: false, jobId: null, version: 0, notas: 0, timer: null, reloj: null, inicio: 0, resultado: null, videoFile: null, servicios: false, wake: null };
 
@@ -146,7 +155,8 @@
       fd.append('plantilla', 'auto');
       if (estado.foto) fd.append('foto', estado.foto, 'foto.jpg');
       const headers = {}; const codigo = store.get(LS.codigo); if (codigo) headers['X-Access-Code'] = codigo;
-      const { id } = await api('/api/jobs', { method: 'POST', body: fd, headers });
+      const { id, token } = await api('/api/jobs', { method: 'POST', body: fd, headers });
+      llave.guardar(id, token);
       $('txt-encargo').textContent = texto; show($('r-texto'));
       seguir(id);
     } catch (e) {
@@ -210,7 +220,7 @@
     try { job = await api('/api/jobs/' + id); fallos = 0; }
     catch (e) {
       if (id !== estado.jobId) return;
-      if (e.status === 404) { store.set(LS.job, null); return terminar('error', 'No encontré tu video. Puede que ya se haya borrado (los guardamos un día). Vamos a hacerlo de nuevo.'); }
+      if (e.status === 404) { olvidarTrabajo(); return terminar('error', 'No encontré tu video. Puede que ya se haya borrado (los guardamos un día). Vamos a hacerlo de nuevo.'); }
       fallos++;
       if (fallos === 3) $('paso-actual-txt').textContent = 'Se fue la señal un momento. Sigo intentando; tu video no se pierde…';
       estado.timer = setTimeout(consultar, 3000);
@@ -229,7 +239,7 @@
   function terminar(tipo, dato) {
     clearTimeout(estado.timer); clearInterval(estado.reloj);
     estado.wake?.release?.().catch(() => {}); estado.wake = null;
-    if (tipo === 'error') { $('p-error').textContent = dato; store.set(LS.job, null); vista('v-error'); return; }
+    if (tipo === 'error') { $('p-error').textContent = dato; olvidarTrabajo(); vista('v-error'); return; }
     if (tipo === 'no') { pintarNoEntregable(dato.resultado); vista('v-no'); return; }
     pintarResultado(dato.resultado);
     vista('v-resultado');
@@ -337,7 +347,8 @@
     const btn = ev.submitter || $('f-cambio').querySelector('button[type=submit]');
     btn.disabled = true;
     try {
-      await api(`/api/jobs/${estado.jobId}/cambio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(store.get(LS.codigo) ? { 'X-Access-Code': store.get(LS.codigo) } : {}) }, body: JSON.stringify({ texto }) });
+      const token = llave.de(estado.jobId);
+      await api(`/api/jobs/${estado.jobId}/cambio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(store.get(LS.codigo) ? { 'X-Access-Code': store.get(LS.codigo) } : {}), ...(token ? { 'X-Owner-Token': token } : {}) }, body: JSON.stringify({ texto }) });
       $('video').pause();
       $('txt-cambio').textContent = 'Cámbiale esto: ' + texto; show($('r-cambio'));
       seguir(estado.jobId);
@@ -349,7 +360,7 @@
   function empezarDeNuevo({ conservarTexto = false } = {}) {
     clearTimeout(estado.timer); clearInterval(estado.reloj);
     estado.jobId = null; estado.resultado = null; estado.videoFile = null;
-    store.set(LS.job, null);
+    olvidarTrabajo();
     $('video').pause?.(); $('video').removeAttribute('src');
     if (!conservarTexto) { $('in-texto').value = ''; store.set(LS.borrador, null); }
     show($('r-foto'), false); show($('r-texto'), false); show($('r-cambio'), false);
@@ -447,8 +458,13 @@
         if (job.status === 'listo') { pintarResultado(job.resultado); vista('v-resultado', { foco: false }); return; }
         if (job.status === 'no_entregable') { pintarNoEntregable(job.resultado); vista('v-no', { foco: false }); return; }
         if (job.status === 'en_cola' || job.status === 'trabajando') { seguir(previo, { retomando: true }); return; }
-        store.set(LS.job, null);
-      } catch { store.set(LS.job, null); }
+        olvidarTrabajo(); // terminó en error: no hay nada que retomar
+      } catch (e) {
+        // Solo un 404 significa que el trabajo ya no existe. Sin red o con un fallo temporal del servidor (5xx) el trabajo
+        // sigue ahí: se conserva su ID y se sigue consultando hasta que el servidor conteste.
+        if (e.status === 404) olvidarTrabajo();
+        else { seguir(previo, { retomando: true }); $('paso-actual-txt').textContent = 'No pude conectar para ver cómo va tu video. Sigo intentando; no se pierde…'; return; }
+      }
     }
     if (salud.requiere_codigo && !store.get(LS.codigo)) return pedirCodigo();
     vista('v-foto', { foco: false });

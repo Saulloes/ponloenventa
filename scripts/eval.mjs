@@ -11,18 +11,28 @@
 //   sin_precio        true: el vendedor no dio precio; no debe aparecer ninguno.
 //   cifras_permitidas cifras dichas por el vendedor que no son precio (medida, año). Cualquier otra cifra es un dato inventado.
 // Sin `espera`, se permiten solo las cifras que aparecen en seller_text y el precio no se comprueba.
-// Todas las comprobaciones son deterministas (regex sobre el resultado), no un LLM.
+// Todas las comprobaciones de ESTE archivo son deterministas (regex sobre el resultado y un cuadro del video), no un LLM.
+// Lo que sí usa modelos es el motor que se evalúa (runJob): una corrida real cuesta dinero y necesita llave.
+//   - Pruebas deterministas, sin llave ni gasto:      npm test            (test/*.test.mjs; ver README «Qué se comprueba y cómo»)
+//   - Evaluación con modelos (cuesta, necesita llave): npm run eval -- --tag nombre
+//   - Simulada (solo valida hojas, reporte y reglas):  npm run eval:fake -- --tag nombre
+// «Precio en video» y «cifras en video» se evalúan contra los textos que el renderer usado DIBUJA (src/render.mjs → drawnTexts),
+// no contra todo lo planeado: el render de tres escenas no dibuja las escenas `detail`. Además se revisa un cuadro final del MP4.
+// Un caso solo pasa si trae el dictamen de los DOS verificadores (hechos y fidelidad). Si algún caso no pasa, el proceso
+// termina con código 1 (sirve para CI y para scripts).
 // Los casos sin foto (servicios, plantilla de presentador) se excluyen salvo --servicios o que se nombren en --only.
 import { readFile, writeFile, readdir, mkdir, copyFile, access, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
+import sharp from 'sharp';
 import { numberWords } from '../src/numbers.mjs';
+import { drawnTexts } from '../src/render.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAMPLES = path.join(ROOT, 'samples');
-const EVAL = path.join(ROOT, 'out', 'eval');
+const EVAL = process.env.PEV_EVAL_OUT ? path.resolve(process.env.PEV_EVAL_OUT) : path.join(ROOT, 'out', 'eval');
 const FAKE = process.env.PEV_EVAL_FAKE === '1';
 const FAKE_DIR = path.resolve(ROOT, process.env.PEV_EVAL_FAKE_DIR || 'out/vela-3');
 
@@ -56,26 +66,24 @@ export function numbersIn(text) {
 const wordsIn = (text, { min = 0, par = true } = {}) => numberWords(text).filter((n) => n.value >= min && (par || n.text !== 'par')).map((n) => String(n.value));
 const PRICE_RE = /\$\s*\d|\d[\d.,]*\s*(?:pesos|mxn|varos|mil\b)/i;
 
-// Texto que el comprador VE en el video: todo lo escrito en el plan menos la publicación, las razones y las instrucciones a modelos.
-const SKIP_KEYS = /^(listing|decisions|decisiones|trace|bitacora|facts)$|prompt|color|style|setting|camera|motion|type|index|path|duration|font|music|musica/i;
-function strings(o, acc = []) {
-  if (typeof o === 'string') acc.push(o);
-  else if (Array.isArray(o)) o.forEach((x) => strings(x, acc));
-  else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (!SKIP_KEYS.test(k)) strings(v, acc);
-  return acc;
-}
+// Texto que el comprador VE en el video: lo que DIBUJA el renderer del camino que se usó (r.fidelity.mode):
+// 'recorte' → una capa por escena del plan; 'estudio' y 'original' → tres escenas (portada, hasta 3 datos, cierre).
+// Si el resultado no dice qué camino se usó (corridas viejas), se devuelven los dos y cada comprobación toma el caso más estricto.
+const MODOS = ['recorte', 'estudio', 'original'];
 export function textsOf(r) {
-  const video = strings(r.plan || {}).join('\n');
+  const modo = MODOS.includes(r.fidelity?.mode) ? r.fidelity.mode : null;
+  const plan = { scenes: [], ...(r.plan || {}) };
+  const videos = (modo ? [modo] : ['recorte', 'estudio']).map((m) => drawnTexts(plan, m).join('\n'));
   const l = r.plan?.listing || {};
   const p = r.publicacion || { titulo: l.marketplace_title, descripcion: l.marketplace_description, whatsapp: l.whatsapp_message };
-  return { video, publicacion: strings(p).join('\n') };
+  return { modo, videos, video: videos.join('\n'), publicacion: Object.values(p).filter((x) => typeof x === 'string').join('\n') };
 }
 
 export function check(r, caso) {
   const espera = caso.espera;
   const t = textsOf(r);
   const shown = (x) => [...numbersIn(x), ...wordsIn(x, { min: 2, par: false })];
-  const nv = shown(t.video), np = shown(t.publicacion);
+  const nvs = t.videos.map(shown), nv = nvs.flat(), np = shown(t.publicacion);
   const precios = espera?.precio ? String(espera.precio).split('|').map((x) => numbersIn(x)[0]).filter(Boolean) : [];
   // Lo que el vendedor dijo con letra («dos raquetas») vale igual que con dígitos: siempre está permitido.
   const permitidas = new Set([...(espera ? [...precios, ...(espera.cifras_permitidas || []).flatMap(numbersIn)] : numbersIn(caso.seller_text)), ...wordsIn(caso.seller_text)]);
@@ -84,13 +92,29 @@ export function check(r, caso) {
     precio_video = !PRICE_RE.test(t.video) && !String(r.plan?.price_label || '').trim();
     precio_pub = !PRICE_RE.test(t.publicacion);
   } else if (precios.length) {
-    precio_video = precios.some((p) => nv.includes(p));
+    precio_video = nvs.every((n) => precios.some((p) => n.includes(p))); // en cada renderer posible, no en «alguno»
     precio_pub = precios.some((p) => np.includes(p));
   }
   const uniq = (a) => [...new Set(a)];
   const extra_video = uniq(nv.filter((n) => !permitidas.has(n)));
   const extra_pub = uniq(np.filter((n) => !permitidas.has(n)));
-  return { precio_esperado: espera?.sin_precio ? 'sin precio' : precios.join('|') || null, precio_video, precio_pub, cifras_no_permitidas_video: extra_video, cifras_no_permitidas_pub: extra_pub };
+  return { camino: t.modo, precio_esperado: espera?.sin_precio ? 'sin precio' : precios.join('|') || null, precio_video, precio_pub, cifras_no_permitidas_video: extra_video, cifras_no_permitidas_pub: extra_pub };
+}
+
+// Fallas de un resultado de runJob frente a su caso. Sin archivos ni modelos: solo el objeto. → lista de textos (vacía = pasa).
+// Exige el dictamen PRESENTE de los dos verificadores: que falte no cuenta como aprobado.
+export function fallasDe(r, caso, c = check(r, caso)) {
+  const fallas = [];
+  if (r.entregable !== true) fallas.push('no entregable');
+  if (!r.fact_check || typeof r.fact_check.ok !== 'boolean') fallas.push('falta el dictamen del verificador de hechos');
+  else if (!r.fact_check.ok) fallas.push('verificador de hechos');
+  if (!r.fidelity || typeof r.fidelity.ok !== 'boolean') fallas.push('falta el dictamen del verificador de fidelidad');
+  else if (!r.fidelity.ok) fallas.push('fidelidad');
+  if (c.precio_video === false) fallas.push(c.precio_esperado === 'sin precio' ? 'precio inventado en video' : 'precio no está en video');
+  if (c.precio_pub === false) fallas.push(c.precio_esperado === 'sin precio' ? 'precio inventado en publicación' : 'precio no está en publicación');
+  if (c.cifras_no_permitidas_video?.length) fallas.push(`cifras no permitidas en video: ${c.cifras_no_permitidas_video.join(', ')}`);
+  if (c.cifras_no_permitidas_pub?.length) fallas.push(`cifras no permitidas en publicación: ${c.cifras_no_permitidas_pub.join(', ')}`);
+  return fallas;
 }
 
 // ---------- ffmpeg ----------
@@ -130,6 +154,25 @@ async function makeSheet({ video, photo, out, duration }) {
   if (code !== 0) throw new Error('hoja de cuadros: ' + err.trim().split('\n').pop());
 }
 
+// Cuadro final del MP4 (0.3 s antes del fin), como PNG. → { path, width, height }
+export async function cuadroFinal(video, duration, out) {
+  const { code, err } = await run(['-hide_banner', '-v', 'error', '-y', '-ss', Math.max(0, duration - 0.3).toFixed(2), '-i', video, '-frames:v', '1', out]);
+  if (code !== 0) throw new Error('cuadro final: ' + err.trim().split('\n').pop());
+  const m = await sharp(out).metadata();
+  return { path: out, width: m.width, height: m.height };
+}
+// Zona donde el cierre de tres escenas dibuja el precio (blanco, sobre un panel oscuro): fracción de píxeles de rótulo
+// (casi blancos) y de fondo oscuro. No es OCR: dice «hay un rótulo ahí», no «dice $380». Lo que dice se comprueba con drawnTexts.
+export async function zonaPrecio(framePng) {
+  const { data, info } = await sharp(framePng).resize(540, 960, { fit: 'fill' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let blancos = 0, oscuros = 0, n = 0;
+  for (let y = Math.round(960 * 0.60); y < Math.round(960 * 0.70); y++) for (let x = 0; x < 540; x++) {
+    const i = (y * info.width + x) * 3, lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    n++; if (lum > 225) blancos++; else if (lum < 90) oscuros++;
+  }
+  return { rotulo: +(blancos / n).toFixed(4), fondo_oscuro: +(oscuros / n).toFixed(4) };
+}
+
 // ---------- casos ----------
 async function loadCases() {
   const only = opt('only', '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -153,6 +196,7 @@ async function loadCases() {
 // Simulación sin gasto: copia un resultado ya hecho y lo deja con la forma que devuelve runJob.
 async function fakeJob({ workDir, imagePath }) {
   const t0 = Date.now();
+  if (!(await exists(path.join(FAKE_DIR, 'result.json')))) throw new Error(`PEV_EVAL_FAKE=1 necesita un resultado ya hecho en ${FAKE_DIR} (result.json + video.mp4). En un clon limpio: \`npm run demo:fake\` y luego PEV_EVAL_FAKE_DIR=out/raquetas-simulado.`);
   const r = JSON.parse(await readFile(path.join(FAKE_DIR, 'result.json'), 'utf8'));
   const video = path.join(workDir, 'video.mp4');
   await copyFile(path.join(FAKE_DIR, 'video.mp4'), video);
@@ -203,22 +247,22 @@ async function runCase(caso, tagDir, runJob, timeoutMs) {
         if (row.duracion_s) {
           await makeSheet({ video, photo: caso.imagePath, out: path.join(workDir, 'sheet.jpg'), duration: row.duracion_s });
           row.hoja = path.relative(tagDir, path.join(workDir, 'sheet.jpg')).split(path.sep).join('/');
+          // Cuadro final del video entregado: en los caminos de tres escenas, si se esperaba precio, ahí debe verse su rótulo.
+          const cuadro = await cuadroFinal(video, row.duracion_s, path.join(workDir, 'cuadro_final.png'));
+          row.cuadro_final = { ancho: cuadro.width, alto: cuadro.height };
+          if (!FAKE && (cuadro.width !== 1080 || cuadro.height !== 1920)) row.errores.push(`el video mide ${cuadro.width}×${cuadro.height}, no 1080×1920`);
+          if (!FAKE && ['estudio', 'original'].includes(row.camino) && row.precio_video === true && row.precio_esperado !== 'sin precio') {
+            const z = await zonaPrecio(cuadro.path);
+            row.cuadro_final.zona_precio = z;
+            if (z.rotulo < 0.01) row.errores.push('en el cuadro final no se ve el rótulo del precio');
+          }
         } else row.errores.push('video sin duración legible');
       } else row.errores.push('no hay archivo de video');
     } catch (e) {
       row.errores.push(`evaluación: ${e?.message || e}`);
     }
   }
-  const fallas = [...row.errores];
-  if (r) {
-    if (!row.entregable) fallas.push('no entregable');
-    if (row.hechos && !row.hechos.ok) fallas.push('verificador de hechos');
-    if (row.fidelidad && !row.fidelidad.ok) fallas.push('fidelidad');
-    if (row.precio_video === false) fallas.push(row.precio_esperado === 'sin precio' ? 'precio inventado en video' : 'precio no está en video');
-    if (row.precio_pub === false) fallas.push(row.precio_esperado === 'sin precio' ? 'precio inventado en publicación' : 'precio no está en publicación');
-    if (row.cifras_no_permitidas_video?.length) fallas.push(`cifras no permitidas en video: ${row.cifras_no_permitidas_video.join(', ')}`);
-    if (row.cifras_no_permitidas_pub?.length) fallas.push(`cifras no permitidas en publicación: ${row.cifras_no_permitidas_pub.join(', ')}`);
-  }
+  const fallas = [...row.errores, ...(r ? fallasDe(r, caso, row) : [])];
   row.fallas = fallas;
   row.pasa = fallas.length === 0;
   console.log(`${row.pasa ? '✓' : '✗'} ${caso.name} (${(row.ms_total / 1000).toFixed(1)}s)${fallas.length ? ' — ' + fallas.join('; ') : ''}`);
@@ -332,6 +376,7 @@ async function main() {
   const rep = { tag, fecha: now.toISOString(), simulado: FAKE, resumen, casos: rows };
   await writeFile(path.join(tagDir, 'reporte.json'), JSON.stringify(rep, null, 2));
   await writeFile(path.join(tagDir, 'reporte.md'), reportMd({ ...rep, rows }));
+  if (resumen.pasan !== resumen.casos) process.exitCode = 1; // un caso que no pasa hace fallar la corrida (CI, scripts)
   console.log(`\nPasan ${resumen.pasan}/${resumen.casos} · tiempo mediano ${resumen.tiempo_mediano_s}s · costo promedio ${resumen.costo_promedio_usd ?? 'n/d'} USD\n→ ${path.join(tagDir, 'reporte.md')}`);
 }
 

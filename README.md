@@ -57,11 +57,61 @@ El anuncio muestra EL artículo del vendedor, no uno parecido. Hay tres caminos,
 Además, un verificador de afirmaciones quita lo que el vendedor no dijo («sin desgaste», «impecable»).
 
 ## Probar
+Nada de esto necesita llave, archivos fuera del repo ni llamadas a modelos:
 ```bash
-npm install
-npm run demo        # → out/raquetas/video.mp4
+npm ci
+npm test             # pruebas deterministas (proveedores simulados; incluye un render real con FFmpeg, ~1–2 min)
+npm run demo:fake    # → out/raquetas-simulado/video.mp4 (~2 min)
+npm run start:fake   # la web en http://localhost:8787 con un resultado de ejemplo
 ```
-Requiere Node 20+. El cerebro usa Gemini en Vertex AI (`VERTEX_API_KEY` o referencia de 1Password en `VERTEX_KEY_REF`).
+- `npm run demo:fake`: el analista y el director están **grabados** (`samples/raquetas/simulado.json`, escrito a mano, lo dice el propio archivo); el recorte local, el verificador de cifras, el render y la medición de fidelidad son los de verdad. No muestra la foto de estudio ni Veo: eso solo existe con modelos.
+- `npm run start:fake`: recorre la interfaz completa; el video que entrega es un ejemplo del repo (`web/ejemplos/velas.mp4`), no uno hecho con tu foto, y el resultado lo dice.
+
+Con modelos (cuesta y necesita llave; ver `.env.example`):
+```bash
+npm run demo         # → out/raquetas/video.mp4
+```
+Requiere Node 22 o más reciente (probado con 24). El cerebro usa Gemini en Vertex AI (`VERTEX_API_KEY` o referencia de 1Password en `VERTEX_KEY_REF`).
+
+## Qué se comprueba y cómo
+Tres cosas distintas, que no hay que confundir:
+
+### 1. Decisiones de modelos (pueden equivocarse; por eso no se entregan sin revisión)
+| Quién | Qué decide | Modelo |
+|---|---|---|
+| Analista, Director | Qué se ve, qué se dijo, escenas y textos | Gemini (texto + imagen) |
+| Verificador de afirmaciones | Si un estado, calidad o compromiso lo dijo el vendedor | Gemini (texto). Si falla o contesta incompleto, no se entrega |
+| Fotógrafo de estudio, Camarógrafo, Escenógrafo | Imagen de estudio, movimiento, lugar vacío | Modelo de imagen de Gemini y Veo |
+| Juez «mismo artículo», Revisor del recorte | Diferencias de detalle (logo, texto, piezas) | Gemini (imagen) |
+
+Estas decisiones se evalúan con el lote (`npm run eval -- --tag nombre`, cuesta) y con un agente juez que mira los videos; ninguna prueba de `npm test` las ejecuta.
+
+### 2. Verificaciones deterministas (sin modelo; son las que cubre `npm test`)
+| Regla | Dónde | Prueba |
+|---|---|---|
+| Ninguna cifra sale si el vendedor no la dijo; marca/modelo vistos pero no dichos no se publican; respuesta de modelo que no cumple el schema no se usa | `src/agent.mjs`, `src/llm.mjs` | `test/hechos.test.mjs`, `test/llm.test.mjs` |
+| Solo se sirve la versión aprobada vigente; «Cambiar algo» pide la llave del dueño; las respuestas no llevan diagnósticos | `server/index.mjs` | `test/servidor.test.mjs` |
+| Tiempo máximo: el trabajo se cancela (peticiones, esperas, FFmpeg), no suelta su cupo mientras siga vivo y no escribe sobre uno nuevo; cada intento trabaja en su carpeta y se publica al terminar | `src/cancel.mjs`, `server/index.mjs` | `test/cancelacion.test.mjs`, `test/fiabilidad.test.mjs` |
+| Veo: un inicio con respuesta ambigua no se repite; una operación aceptada que se cancela aquí se anota como «puede seguir cobrándose» | `src/veo.mjs`, `src/vertex.mjs` | `test/cancelacion.test.mjs` |
+| `job.json` se guarda atómico y en orden; un fallo de escritura se informa; la cuota diaria se lee del disco al arrancar; foto limitada en píxeles; subidas simultáneas acotadas | `server/almacen.mjs`, `server/index.mjs` | `test/fiabilidad.test.mjs` |
+| El proceso local con la llave solo reenvía inferencias a Vertex (lista blanca, sin redirecciones) | `scripts/dev-key-agent.mjs` | `test/agente-llave.test.mjs` |
+| Mismo artículo, parte medible: proporción, silueta y número de piezas del conjunto; sin recorte se usa la foto original | `src/fidelity.mjs`, `src/cutout.mjs`, `src/pipeline.mjs` | `test/fidelidad.test.mjs` |
+| La evaluación juzga los textos que el video DIBUJA, pide el dictamen de los dos verificadores, mira un cuadro final y sale con código 1 si algo falla | `scripts/eval.mjs`, `src/render.mjs` | `test/evaluacion.test.mjs`, `test/fidelidad.test.mjs` |
+| Los dos paneles leen los campos que el servidor manda, no pierden el trabajo por un fallo temporal y mandan la llave del dueño | `web/app.js`, `deska/ponlo-en-venta/app.js` | `test/paneles.test.mjs` |
+| Encargos de Deska: dos guardados a la vez no se pisan | `deska/ponlo-en-venta-acciones/acciones.js` | `test/acciones.test.mjs`, `node scripts/check-deska.mjs` |
+
+CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-secrets` en cada push a `main`.
+
+### 3. Limitaciones conocidas
+- **Tope diario de videos**: se guarda en `DATA_DIR/cuota.json` y sobrevive a un reinicio del proceso, pero el despliegue actual no tiene disco persistente: en cada despliegue la cuenta vuelve a cero (y los trabajos guardados se pierden). El límite duro de gasto es el presupuesto del proveedor, no este contador. `/api/health` lo dice.
+- **Cancelación**: es cooperativa. Se cortan peticiones, esperas y procesos de FFmpeg; el recorte local (ONNX) y cada paso de `sharp` terminan su paso antes de parar. Si un trabajo vencido no para en `PEV_ABORT_GRACE_MS`, su cupo se suelta y queda en la bitácora del servidor.
+- **Veo**: una generación ya aceptada no se cancela en el proveedor (no tenemos un método verificado); se deja de esperar y se anota como posible cobro, con el nombre de la operación.
+- **Una sola instancia**: la fila de trabajos vive en memoria; un reinicio deja los trabajos en curso como error («vuelve a intentarlo»).
+- **Verificadores con modelo** (afirmaciones, juez visual, revisor del recorte): son un modelo revisando a otro. Reducen errores; no los eliminan. Lo determinista (cifras, proporción, silueta, piezas) es lo que sí se puede probar aquí.
+- **Piezas de un conjunto**: una pieza separada cuenta si mide al menos 3 % del área de la mayor. Dos piezas que se tocan en una imagen y no en la otra se cuentan distinto y mandan el video a un camino de respaldo (más seguro, menos vistoso). Aún no está medido en un lote con modelos cuántos casos caen ahí.
+- **Cuadro final en la evaluación**: comprueba tamaño y que hay un rótulo en la zona del precio; no lee el texto (no hay OCR). Lo que dice el rótulo se comprueba contra los textos que el renderer dibuja.
+- **Dependencias**: `npm audit --omit=dev` reporta avisos altos en dependencias transitivas del recortador (`@imgly/background-removal-node`: `tar`, `zod`, `lodash` y su copia de `sharp`); no hay versión corregida del paquete y no se forzaron actualizaciones. El recortador solo procesa la foto ya normalizada por el servidor.
+- **Paneles de Deska**: `check-deska` valida reglas locales; falta la prueba real con «Load a folder».
 
 ## Material de prueba
 `samples/raquetas/foto.jpg`: «Wilson tennis rackets Clash 100 and Blade 98», por Jjanhone,
@@ -76,7 +126,12 @@ El vendedor y el precio del caso son ficticios.
 - `src/render.mjs` — composición y video (sharp + FFmpeg)
 - `src/pipeline.mjs` — orquesta a los agentes y escribe la bitácora (`start` → `finish`; sin preguntas)
 - `src/veo.mjs` — escenógrafo: Veo genera solo el lugar; el artículo real se compone encima
-- `scripts/demo.mjs` — caso reproducible
+- `src/job.mjs` — punto de entrada único (`runJob`), con señal de cancelación
+- `src/cancel.mjs` — cancelación de un trabajo: señal, esperas y procesos hijos
+- `server/index.mjs`, `server/almacen.mjs` — servidor, fila de trabajos, guardado atómico y cuota diaria
+- `scripts/demo.mjs` — caso reproducible (`--simulado`: sin llave ni modelos)
+- `scripts/eval.mjs` — lote de evaluación
+- `test/` — pruebas deterministas (`npm test`)
 - `scripts/dictado-test.mjs` — prueba del dictado con audios con ruido
 - `scripts/veo-test.mjs`, `scripts/veo-bg-test.mjs` — pruebas de Veo con verificación de fidelidad
 - `.claude/agents/` y `docs/proceso-ia.md` — cómo usamos agents de IA para construir esto (juez, usuaria de prueba, revisor)
@@ -86,14 +141,14 @@ El vendedor y el precio del caso son ficticios.
 
 ## Usarlo como producto (web para celular)
 - `npm start` levanta el servidor (`server/index.mjs`) y la web (`web/`): «Toma la foto» → «Cuéntame qué vendes» → «Tu video está listo».
-- `npm run start:fake` hace lo mismo sin llamar a ningún modelo (reproduce un resultado guardado), para ver la interfaz.
+- `npm run start:fake` hace lo mismo sin llamar a ningún modelo, para ver la interfaz (reproduce un resultado guardado en `out/vela-3` si existe; en un clon limpio, un ejemplo del repo).
 - Variables en `.env.example`. En un servidor la llave llega por `VERTEX_API_KEY`; hay `Dockerfile` y `railway.json`.
 - Todo pasa por `runJob` (`src/job.mjs`): la web, el lote de pruebas y los scripts usan el mismo motor.
 
 ## Lote de pruebas
 Última corrida versionada: [docs/lote-r2/reporte.md](docs/lote-r2/reporte.md) — pasan 10 de 10 las comprobaciones automáticas (la anterior, 8 de 10: [comparación](docs/lote-r2/compara-r1-vs-r2.md)); un agente juez calificó los videos en 26.2/30 y sus hallazgos están en `docs/proceso-ia.md`. Ojo: en esa corrida el caso `guitarra` publicó una marca que el vendedor no dijo; el juez lo detectó y ya está corregido (lo no dicho no se publica), pero la hoja guardada es la de antes del arreglo.
 
-`node --env-file=.env scripts/eval.mjs --tag nombre` corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, hechos, fidelidad, precio correcto, tiempo y costo estimado). `--compare A B` compara dos corridas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
+`npm run eval -- --tag nombre` (con modelos: cuesta y necesita llave) corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, dictamen de hechos y de fidelidad, precio en los textos que el video dibuja, cuadro final, tiempo y costo estimado). Termina con código 1 si algún caso no pasa. `--compare A B` compara dos corridas. `npm run eval:fake` no llama al motor: copia a todos los casos un resultado ya hecho (`PEV_EVAL_FAKE_DIR`, por ejemplo `out/raquetas-simulado` después de `npm run demo:fake`) y solo valida hojas, reporte y reglas. Los reportes versionados (r1, r2) son anteriores a estas reglas más estrictas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
 
 ## Dentro de Deska
 Dos community panels en `deska/` (el producto y sus acciones para otros agentes). Instalación y pruebas: `deska/README.md`. Validación local: `node scripts/check-deska.mjs`.

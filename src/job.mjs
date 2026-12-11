@@ -8,6 +8,7 @@
 //   imagePath   foto del artículo. Opcional: sin foto (un servicio) se usa la plantilla de presentador.
 //   template    'auto' (default) | 'producto' | 'presentador'
 //   feedback    texto de «Cambiar algo»: rehace el video reusando el análisis guardado en workDir.
+//   signal      AbortSignal para cancelar el trabajo (tiempo máximo del servidor).
 //   onEvent     ({ type: 'paso', texto }) cuando arranca una etapa; ({ type: 'nota', ...entradaDeBitácora }) cuando un agente termina.
 // Salida (también queda en workDir/result.json)
 //   { entregable, template, video: { path, duration, width, height }, publicacion: { titulo, descripcion, whatsapp },
@@ -16,6 +17,7 @@
 import { readFile, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import { start, finish } from './pipeline.mjs';
+import { withSignal } from './cancel.mjs';
 
 const exists = (p) => access(p).then(() => true, () => false);
 
@@ -33,12 +35,18 @@ export async function stateWithChange(workDir, feedback) {
   const changes = [...(Array.isArray(prev) ? prev : []), String(feedback).trim()].filter(Boolean);
   await writeFile(file, JSON.stringify(changes, null, 2));
   state.bitacora = []; state.trace = [];
+  // La carpeta de trabajo puede ser otra que la del análisis (el servidor usa una carpeta por intento): las rutas guardadas se reubican.
+  if (state.cutout?.path) state.cutout.path = path.join(workDir, path.basename(state.cutout.path));
+  state.workDir = workDir;
   state.changes = changes;
   state.sellerText = `${state.sellerText}\n\nCAMBIOS QUE PIDIÓ EL VENDEDOR DESPUÉS DE VER EL VIDEO (valen todos; si dos se contradicen, vale el más reciente):\n${changes.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
   return state;
 }
 
-export async function runJob({ sellerText, imagePath, audioPath, workDir, template = 'auto', feedback, onEvent = () => {} }) {
+// `signal` (AbortSignal, opcional): al abortarse, el trabajo deja de pedir, de esperar y mata sus procesos hijos (src/cancel.mjs).
+export function runJob({ signal, ...args }) { return withSignal(signal, () => runJobInner(args)); }
+
+async function runJobInner({ sellerText, imagePath, audioPath, workDir, template = 'auto', feedback, onEvent = () => {} }) {
   const t0 = Date.now();
   const log = (texto) => onEvent({ type: 'paso', texto });
   const onNote = (n) => onEvent({ type: 'nota', ...n });

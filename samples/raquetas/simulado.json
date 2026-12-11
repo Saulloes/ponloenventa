@@ -1,0 +1,32 @@
+{
+  "nota": "Respuestas GRABADAS del analista y del director para `npm run demo:fake` (sin llave ni modelos). Escritas a mano a partir de caso.json; no salieron de una corrida real. El recorte, el verificador de cifras, el render y la medición de fidelidad sí corren de verdad.",
+  "analysis": {
+    "item_name_guess": "Dos raquetas de tenis",
+    "items_count_visible": 2,
+    "visible_details": ["dos raquetas de tenis recargadas una junto a la otra", "marcos en tonos oscuros y cobre", "empuñaduras con su plástico"],
+    "unstated_specifics": [],
+    "photo_quality": { "score": 4, "usable": true, "issues": [], "retake_tip": "" },
+    "seller_facts": ["Son dos raquetas de tenis Wilson: una Clash y una Blade", "Están nuevas, con su etiqueta", "Nunca se les pusieron cuerdas", "Precio: $5,500 por las dos"],
+    "seller_wishes": [],
+    "tips": [{ "tip": "Di dónde entregas", "why": "Es de lo primero que pregunta quien quiere comprar." }],
+    "detail_regions": []
+  },
+  "plan": {
+    "headline": "Raquetas Wilson nuevas",
+    "price_label": "$5,500 las dos",
+    "accent_color": "#b45309",
+    "background_style": "cool_studio",
+    "scene": { "setting": "una banca junto a una cancha de tenis", "veo_prompt": "An empty wooden bench beside a tennis court, soft morning light, shallow depth of field.", "camera_angle": "eye_level" },
+    "scenes": [
+      { "type": "hero", "duration": 3, "motion": "push_in", "title": "Raquetas Wilson nuevas", "subtitle": "Una Clash y una Blade", "bullets": [], "region_index": -1 },
+      { "type": "facts", "duration": 3, "motion": "still", "title": "Como salieron de la tienda", "subtitle": "", "bullets": ["Nuevas, con su etiqueta", "Nunca se les pusieron cuerdas", "Son dos: Clash y Blade"], "region_index": -1 },
+      { "type": "cta", "duration": 3, "motion": "pull_out", "title": "Mándame mensaje", "subtitle": "", "bullets": [], "region_index": -1 }
+    ],
+    "listing": {
+      "marketplace_title": "Dos raquetas de tenis Wilson nuevas (Clash y Blade)",
+      "marketplace_description": "Vendo dos raquetas de tenis Wilson: una Clash y una Blade. Están nuevas, todavía traen su etiqueta y nunca les puse cuerdas. Pido $5,500 por las dos. Mándame mensaje.",
+      "whatsapp_message": "Hola, vendo dos raquetas de tenis Wilson, una Clash y una Blade. Están nuevas, con su etiqueta, nunca les puse cuerdas. Pido $5,500 por las dos."
+    },
+    "decisions": ["Abrí con las dos raquetas completas y lo que son, porque es lo que detiene a quien busca raquetas.", "Puse «nuevas, con su etiqueta» en los datos: es lo que tú dijiste y lo que más pesa en el precio.", "Dejé el precio grande al cierre, tal como lo diste: $5,500 por las dos."]
+  }
+}

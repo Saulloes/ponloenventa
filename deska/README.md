@@ -86,8 +86,8 @@ un agente. Hazlo una vez con el panel abierto y otra con el panel cerrado (Deska
 - `verificar_anuncio`: en `hechos`, una línea por hecho (`2 raquetas de tenis`, `$3,500 las dos`); en `texto`,
   `2 raquetas por $3,500. Garantía de 6 meses.` → `rechazado`, con la cifra `6`.
 - `plantilla_anuncio`: `servicio`, `tiene_precio` apagado.
-- `guardar_encargo`: cualquier texto → `{ "ok": true, "revision": "r1" }` y el encargo aparece en el panel.
-- `listar_encargos` y luego `leer_encargo` con `id` = `e1`.
+- `guardar_encargo`: cualquier texto → `{ "ok": true, "revision": "r1.0123456789" }` (contador del índice + ID del encargo) y el encargo aparece en el panel. Dos guardados a la vez dan dos encargos y dos revisiones distintas; solo contesta `ok` cuando el encargo ya está en el índice.
+- `listar_encargos` y luego `leer_encargo` con el `id` que devolvió la lista (`e` + dígitos al azar, uno por encargo).
 
 **B. Con un agente.** Abre una tarea **local y supervisada** en esa computadora y pídele, por ejemplo:
 

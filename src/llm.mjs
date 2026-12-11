@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { vfetch, openapiURL } from './vertex.mjs';
+import { currentSignal } from './cancel.mjs';
 
 // Proveedores admitidos. Un nombre mal escrito en PEV_LLM NO cae en la CLI local: se rechaza con un error claro.
 export const BACKENDS = ['vertex', 'anthropic', 'claude-cli'];
@@ -72,7 +73,9 @@ function viaCli({ system, prompt, images, schema }) {
     ...dirs.flatMap((d) => ['--add-dir', d]),
   ];
   return new Promise((resolve, reject) => {
-    const p = spawn('claude', args, { stdio: ['ignore', 'pipe', 'pipe'], cwd: dirs[0] || process.cwd() });
+    const p = spawn('claude', args, { stdio: ['ignore', 'pipe', 'pipe'], cwd: dirs[0] || process.cwd(), signal: currentSignal(), killSignal: 'SIGKILL' });
+    // Sin esto, un `claude` que no existe (o la cancelación del trabajo) dejaba un evento 'error' sin manejar.
+    p.on('error', (e) => reject(e.name === 'AbortError' ? e : new Error(`claude -p: no pude arrancarlo (${e.code || e.message})`)));
     let so = '', se = '';
     p.stdout.on('data', (d) => (so += d));
     p.stderr.on('data', (d) => (se += d));
@@ -110,6 +113,7 @@ async function viaApi({ system, prompt, images, schema }) {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify(body),
+    signal: currentSignal(),
   });
   const j = await r.json();
   if (!r.ok) throw new Error('Anthropic API: ' + JSON.stringify(j).slice(0, 500));

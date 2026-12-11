@@ -13,7 +13,7 @@ import { render, renderStudio, renderOriginal } from './render.mjs';
 import { checkCutout, checkFrame, checkSameItem, sameItemSummary, reviewCutout, SILHOUETTE } from './fidelity.mjs';
 import { makeStudio } from './studio.mjs';
 import { llmCost, veoCost } from './costs.mjs';
-import { spawn } from 'node:child_process';
+import { runProc, checkAbort, isAbort } from './cancel.mjs';
 import ffmpegPath from 'ffmpeg-static';
 import { transcribe } from './transcribe.mjs';
 import { animate } from './veo.mjs';
@@ -32,7 +32,8 @@ export const AGENTES = {
 const nota = (state, agente, hizo, porque, extra = {}) => { const n = { agente, rol: AGENTES[agente], hizo, porque, ...extra }; state.bitacora.push(n); state.onNote?.(n); };
 
 // Paso 1: escuchar (si hay audio), ver la foto y entender lo dicho. Sin preguntas: lo que falta se sugiere.
-export async function start({ imagePath, sellerText, audioPath, workDir, log = () => {}, onNote }) {
+// `analyzer` y `cutter` se pueden sustituir en pruebas (misma firma que analyze y cutout).
+export async function start({ imagePath, sellerText, audioPath, workDir, log = () => {}, onNote, analyzer = analyze, cutter = cutout }) {
   await mkdir(workDir, { recursive: true });
   const state = { imagePath, sellerText, workDir, trace: [], bitacora: [], onNote };
   if (audioPath) {
@@ -43,19 +44,26 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
     nota(state, 'oido', `Transcribí el audio: «${t.text.slice(0, 140)}${t.text.length > 140 ? '…' : ''}»`, 'El vendedor habla; no tiene que escribir ni saber pedirle cosas a una IA.', { ms: t.ms });
   }
   log('Viendo tu foto…');
+  // Si el recorte falla o sale vacío, el anuncio NO se aborta: sin recorte se usa la foto original a cuadro completo.
+  let cutError = null;
   const [a, cut] = await Promise.all([
-    analyze({ imagePath, sellerText }),
-    cutout(imagePath, path.join(workDir, 'cutout.png'), { maxSide: 3200 }),
+    analyzer({ imagePath, sellerText }),
+    cutter(imagePath, path.join(workDir, 'cutout.png'), { maxSide: 3200 }).catch((e) => { if (isAbort(e)) throw e; cutError = e; return null; }),
   ]);
   Object.assign(state, { analysis: a.data, cutout: cut });
-  state.trace.push({ ...a.meta, label: 'analista', cost_usd: llmCost(a.meta) }, { label: 'recorte', ms: cut.ms, method: cut.method, cost_usd: 0 });
+  state.trace.push({ ...a.meta, label: 'analista', cost_usd: llmCost(a.meta) }, { label: 'recorte', ms: cut?.ms || 0, method: cut ? cut.method : 'falló: se usará la foto original', cost_usd: 0 });
   const d = a.data;
   nota(state, 'analista', `Vi: ${d.item_name_guess}. El vendedor dijo ${d.seller_facts.length} hechos${d.seller_wishes?.length ? ` y pidió: ${d.seller_wishes.join('; ')}` : ''}.${d.tips?.length ? ` Sugerí: ${d.tips.map((t) => t.tip).join('; ')}.` : ''}`,
     'Solo lo que el vendedor dijo cuenta como dato de venta; lo que solo se ve sirve para encuadrar.', { ms: a.meta.ms });
   // Primera revisión de fidelidad: ¿el recorte del artículo salió completo?
-  state.cutout_check = checkCutout(cut);
-  nota(state, 'fidelidad', state.cutout_check.ok ? `El artículo cabe entero en la foto (ocupa ${Math.round(cut.coverage * 100)}% y no toca los bordes). Todavía no reviso si el contorno del recorte quedó parejo.` : `Recorte con problema: ${state.cutout_check.problems.join('; ')}.`,
-    'Los píxeles del artículo se copian de la foto; si la foto lo corta, el video también.', { ok: state.cutout_check.ok });
+  if (!cut) {
+    state.cutout_check = { ok: false, sin_recorte: true, problems: ['no pude separar el artículo del fondo'] };
+    nota(state, 'fidelidad', 'No pude recortar el artículo de la foto: el video se hará con la foto original a cuadro completo.', `Motivo: ${String(cutError?.message || cutError).slice(0, 140)}`, { ok: false });
+  } else {
+    state.cutout_check = checkCutout(cut);
+    nota(state, 'fidelidad', state.cutout_check.ok ? `El artículo cabe entero en la foto (ocupa ${Math.round(cut.coverage * 100)}% y no toca los bordes). Todavía no reviso si el contorno del recorte quedó parejo.` : `Recorte con problema: ${state.cutout_check.problems.join('; ')}.`,
+      'Los píxeles del artículo se copian de la foto; si la foto lo corta, el video también.', { ok: state.cutout_check.ok });
+  }
   if (!state.cutout_check.ok) state.analysis.tips = [...(state.analysis.tips || []), { tip: 'Toma la foto con el artículo completo y un poco de espacio alrededor', why: 'Así el video lo puede mostrar entero.' }].slice(0, 3);
   await writeFile(path.join(workDir, 'analysis.json'), JSON.stringify(state, null, 2));
   return state;
@@ -63,6 +71,7 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
 
 // Paso 2: dirigir, verificar, renderizar y volver a verificar. Al final el vendedor solo aprueba o pide un cambio.
 export async function finish(state, { log = () => {}, planOverride, reusePlate = false, ask } = {}) {
+  checkAbort();
   const { p, problems, claims, facts, omitidos } = await direct(state, { log, planOverride, ask });
   // Si los hechos ya impiden entregar, no se gasta en imagen, Veo ni FFmpeg: el rechazo es un resultado válido, sin MP4.
   if (problems.length || !claims.ok) {
@@ -76,13 +85,15 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   }
   // Camino principal: foto de estudio verificada. Si está apagado (PEV_STUDIO=off) o no pasa la revisión, respaldo.
   let out = null;
-  if (process.env.PEV_STUDIO === 'off') nota(state, 'estudio', 'Foto de estudio apagada: uso el respaldo (recorte de la foto real sobre el lugar).', 'PEV_STUDIO=off.');
+  // Sin recorte no hay con qué medir una foto de estudio ni qué componer: directo a la foto original (siempre fiel).
+  if (!state.cutout) out = await originalPath(state, p, { log, motivo: 'no pude recortar el artículo de la foto' });
+  else if (process.env.PEV_STUDIO === 'off') nota(state, 'estudio', 'Foto de estudio apagada: uso el respaldo (recorte de la foto real sobre el lugar).', 'PEV_STUDIO=off.');
   else {
     try { out = await studioPath(state, p, { log, reuse: reusePlate }); }
-    catch (e) { nota(state, 'estudio', 'El camino de foto de estudio falló; uso el respaldo.', `Motivo: ${e.message.slice(0, 160)}`, { ok: false }); }
+    catch (e) { if (isAbort(e)) throw e; nota(state, 'estudio', 'El camino de foto de estudio falló; uso el respaldo.', `Motivo: ${e.message.slice(0, 160)}`, { ok: false }); }
   }
-  const respaldo = !out;
-  if (respaldo) out = await legacyPath(state, p, { log, reusePlate });
+  const respaldo = !out || !state.cutout;
+  if (!out) out = await legacyPath(state, p, { log, reusePlate });
   const { video, fidelity } = out;
   fidelity.respaldo = respaldo;
 
@@ -176,6 +187,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
         'Regla: estado, calidad, marca, modelo y especificaciones solo se publican si el vendedor los dijo. Lo que solo se ve en la foto se describe de forma neutra.', { ok: claims.ok });
       if (omitidos) nota(state, 'hechos', 'En la foto se alcanza a ver una marca, un modelo o una especificación que el vendedor no dijo: no se publica y se le sugiere escribirla.', 'Una marca mal leída en una foto es un dato falso en el anuncio.', { ok: true });
     } catch (e) {
+      if (isAbort(e)) throw e;
       claims.error = e.message.slice(0, 160); claims.ok = false; claims.left = [...new Set([...claims.left, ...checkUnstated(p.data, vetados).map((u) => u.phrase)])]; // sin revisión no se entrega: los verificadores mandan
       nota(state, 'hechos', 'No pude revisar las afirmaciones de estado o calidad (falló el revisor): el video no se entrega sin esa revisión.', `Motivo: ${claims.error}`, { ok: false });
     }
@@ -204,6 +216,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
 // RESPALDO: el camino anterior. Escenógrafo (lugar vacío con Veo) + recorte del artículo compuesto encima + medición.
 // Los píxeles del artículo son los de la foto; se ve menos integrado, pero no depende de que un modelo lo respete.
 async function legacyPath(state, p, { log, reusePlate }) {
+  checkAbort();
   // Antes de usar el recorte: ¿trae solo el artículo, entero y a buen tamaño? Si no, no se usa.
   if (process.env.PEV_CUTOUT_REVIEW !== 'off') {
     log('Revisando el recorte de tu artículo…');
@@ -232,7 +245,9 @@ async function legacyPath(state, p, { log, reusePlate }) {
       state.trace.push({ label: 'escenógrafo', ms: v.ms, method: cached ? 'lugar reusado' : 'Veo (solo fondo)', model: v.model, cost_usd: cached ? 0 : veoCost({ tier: process.env.PEV_SCENE_TIER || 'lite', seconds: 4 }) });
       nota(state, 'escenografo', `Preparé el lugar: ${sc.setting}${cached ? ' (reusado)' : ''}.`, 'El modelo de video solo hace el escenario vacío. El artículo no pasa por él, así que no lo puede cambiar.', { ms: v.ms });
     } catch (e) {
-      state.trace.push({ label: 'escenógrafo', ms: 0, method: 'falló: fondo liso' });
+      // Si Veo pudo haber aceptado la generación (inicio ambiguo, o cancelada/vencida con la operación viva), el costo se anota como posible.
+      state.trace.push({ label: 'escenógrafo', ms: 0, method: 'falló: fondo liso', ...(e.cobro === 'posible' ? { cost_usd: veoCost({ tier: process.env.PEV_SCENE_TIER || 'lite', seconds: 4 }), cobro: 'posible', operation: e.operation } : {}) });
+      if (isAbort(e)) throw e; // trabajo cancelado: no se sigue con el respaldo
       nota(state, 'escenografo', 'No pude preparar el lugar; usé el fondo liso de respaldo.', `Motivo: ${e.message.slice(0, 120)}`, { ok: false });
     }
   }
@@ -248,7 +263,7 @@ async function legacyPath(state, p, { log, reusePlate }) {
   const at = p.data.scenes.slice(0, last).reduce((a, s) => a + s.duration, 0) + p.data.scenes[last].duration * 0.6;
   let fidelity;
   try { fidelity = await checkFrame({ videoPath: video.path, at, refRatio: state.cutout.bbox.h / state.cutout.bbox.w, workDir: path.join(state.workDir, 'render') }); }
-  catch (e) { fidelity = { ok: false, error: e.message.slice(0, 200) }; }
+  catch (e) { if (isAbort(e)) throw e; fidelity = { ok: false, error: e.message.slice(0, 200) }; }
   state.trace.push({ label: 'fidelidad', ms: fidelity.ms || 0, method: 'recorte del cuadro + proporción', cost_usd: 0 });
   nota(state, 'fidelidad', fidelity.error ? `No pude medir: ${fidelity.error}` : `Proporción del artículo: foto ${fidelity.ref_ratio} → video ${fidelity.video_ratio} (${fidelity.change_pct > 0 ? '+' : ''}${fidelity.change_pct}%). ${fidelity.ok ? 'Es el mismo artículo.' : 'CAMBIÓ: este video no se entrega así.'}`,
     `Medición, no opinión: tolerancia ±${fidelity.tolerance_pct ?? 8}%. Un modelo de video ya nos alargó un vaso 22% y el juez visual no lo vio.`, { ok: fidelity.ok, ms: fidelity.ms });
@@ -262,6 +277,7 @@ async function legacyPath(state, p, { log, reusePlate }) {
 
 // TERCER CAMINO: la foto ORIGINAL a cuadro completo con los rótulos encima. No recorta ni redibuja nada: siempre es fiel.
 async function originalPath(state, p, { log, motivo, descartado }) {
+  checkAbort();
   log('Armando tu video con tu foto tal cual…');
   const video = await renderOriginal({ plan: p.data, imagePath: state.imagePath, workDir: path.join(state.workDir, 'render'), outPath: path.join(state.workDir, 'video.mp4') });
   state.trace.push({ label: 'render', ms: video.ms, method: 'sharp + ffmpeg (foto original a cuadro completo)', cost_usd: 0 });
@@ -272,12 +288,13 @@ async function originalPath(state, p, { log, motivo, descartado }) {
 }
 
 const VEO_LOC = process.env.PEV_VEO_LOC || 'us-central1'; // región de Vertex para Veo
-const frameAt = (videoPath, at, out) => new Promise((res, rej) => { const c = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(at), '-i', videoPath, '-frames:v', '1', '-q:v', '2', out]); c.on('close', (x) => (x ? rej(new Error('ffmpeg ' + x)) : res(out))); });
+const frameAt = (videoPath, at, out) => runProc(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', String(at), '-i', videoPath, '-frames:v', '1', '-q:v', '2', out], { name: 'ffmpeg' }).then(() => out);
 const exists = (f) => access(f).then(() => true, () => false);
 
 // CAMINO PRINCIPAL: foto de estudio del MISMO artículo (verificada contra la foto original), animada por Veo (verificado otra vez).
 // Devuelve null si la foto de estudio no pasó en dos intentos: entonces toca el respaldo.
 async function studioPath(state, p, { log, reuse }) {
+  checkAbort();
   const dir = path.join(state.workDir, 'estudio');
   const saved = path.join(dir, 'estudio.json');
   let st = reuse && (await exists(saved)) ? JSON.parse(await readFile(saved, 'utf8')) : null;
@@ -290,6 +307,7 @@ async function studioPath(state, p, { log, reuse }) {
       let img;
       try { img = await makeStudio({ imagePath: state.imagePath, plan: p.data, workDir: dir, attempt }); }
       catch (e) {
+        if (isAbort(e)) throw e;
         state.trace.push({ label: `fotógrafo de estudio (${attempt}.º intento)`, ms: 0, method: 'falló', cost_usd: e.cost_usd || 0 });
         nota(state, 'estudio', `No pude hacer la foto de estudio (intento ${attempt}).`, `Motivo: ${e.message.slice(0, 140)}`, { ok: false });
         st.attempts.push({ attempt, error: e.message.slice(0, 200) });
@@ -359,7 +377,8 @@ async function studioPath(state, p, { log, reuse }) {
       clipCheck = await verifyClip();
       if (clipCheck.ok) hero = clipPath;
     } catch (e) {
-      state.trace.push({ label: 'camarógrafo', ms: 0, method: 'falló: imagen fija', cost_usd: 0 });
+      state.trace.push({ label: 'camarógrafo', ms: 0, method: 'falló: imagen fija', cost_usd: e.cobro === 'posible' ? veoCost({ tier: 'fast', seconds: 4 }) : 0, ...(e.cobro === 'posible' ? { cobro: 'posible', operation: e.operation } : {}) });
+      if (isAbort(e)) throw e; // trabajo cancelado: no se sigue con la imagen fija
       nota(state, 'camarografo', 'No pude animar la foto; usé la foto de estudio fija con movimiento de cámara hecho sin modelo.', `Motivo: ${e.message.slice(0, 140)}`, { ok: false });
       clipCheck = { ok: false, error: e.message.slice(0, 200) };
     }

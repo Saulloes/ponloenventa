@@ -6,6 +6,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { vfetch, publisherURL } from './vertex.mjs';
 import { imageCost } from './costs.mjs';
+import { sleep, checkAbort } from './cancel.mjs';
 
 export const STUDIO_MODEL = process.env.PEV_IMAGE_MODEL || 'gemini-3-pro-image';
 export const STUDIO_W = 1080, STUDIO_H = 1920;
@@ -42,7 +43,7 @@ async function generate(parts, imageConfig) {
   // varios trabajos a la vez (en el lote r1 siguió en 429 después de 45 s de espera): una última ronda tras 60 s.
   // Una llamada rechazada no se cobra.
   try { r = await call(parts, imageConfig); }
-  catch (e) { if (e.status !== 429) throw e; await new Promise((res) => setTimeout(res, 60000)); r = await call(parts, imageConfig); }
+  catch (e) { if (e.status !== 429) throw e; await sleep(60000); r = await call(parts, imageConfig); } // la espera se corta si el trabajo se cancela
   const p = r.candidates?.[0]?.content?.parts?.find((x) => x.inlineData);
   if (!p) throw new Error('el modelo de imagen no devolvió imagen: ' + JSON.stringify(r).slice(0, 300));
   return Buffer.from(p.inlineData.data, 'base64');
@@ -54,6 +55,7 @@ function call(parts, imageConfig) {
 // → { path (PNG 1080×1920), rawPath, prompt, model, ms, cost_usd }
 export async function makeStudio({ imagePath, plan, scene, workDir, attempt = 1 }) {
   const t0 = Date.now();
+  checkAbort();
   await mkdir(workDir, { recursive: true });
   const prompt = studioPrompt({ plan, scene, strict: attempt > 1 });
   const ref = await sharp(imagePath).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
