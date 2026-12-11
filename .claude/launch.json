@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "web-simulada", "runtimeExecutable": "env", "runtimeArgs": ["PEV_FAKE=1", "PORT=8791", "node", "server/index.mjs"], "port": 8791 }
+  ]
+}

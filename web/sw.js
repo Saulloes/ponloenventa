@@ -1,7 +1,7 @@
 // Service worker mínimo: hace instalable la app y deja abrir la pantalla sin señal.
 // Nunca toca /api ni /files (los videos y el estado siempre van a la red).
-const CACHE = 'pev-v1';
-const SHELL = ['/', '/app.css', '/app.js', '/icons/icon.svg', '/icons/icon-192.png', '/fonts/archivo-latin-400-normal.woff2', '/fonts/archivo-latin-600-normal.woff2', '/fonts/archivo-latin-800-normal.woff2'];
+const CACHE = 'pev-v2';
+const SHELL = ['/', '/app.css', '/app.js', '/icons/icon.svg', '/icons/icon-192.png', '/fonts/archivo-var.woff2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

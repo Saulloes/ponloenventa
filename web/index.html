@@ -5,22 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ponlo en venta — tu video para vender, listo en unos minutos</title>
   <meta name="description" content="Sube una foto de lo que vendes, cuéntanos qué es y cuánto cuesta, y recibe un video listo para Marketplace y WhatsApp.">
-  <meta name="theme-color" content="#C2410C">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ponlo en venta">
-  <link rel="preload" href="/fonts/archivo-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/archivo-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/archivo-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <a class="salto" href="#hilo">Ir al contenido</a>
   <header class="barra">
     <div class="marca">
-      <img src="/icons/icon.svg" alt="" width="36" height="36">
+      <i aria-hidden="true"></i>
       <span>Ponlo en venta</span>
     </div>
     <button type="button" id="btn-nuevo" class="btn-chico" hidden>Empezar otro</button>
@@ -43,25 +42,47 @@
 
     <!-- 1. ¿Qué quieres vender? -->
     <section id="v-foto" class="momento" hidden aria-labelledby="t-foto">
-      <div class="burbuja ella">
-        <p class="saludo">Hola, somos tu equipo de anuncios.</p>
-        <h1 id="t-foto">Toma la foto</h1>
-        <p>Enséñame lo que quieres vender y te entrego un <strong>video listo</strong> para Marketplace y WhatsApp, con todo y el texto para publicarlo.</p>
+      <div class="hero-texto">
+        <p class="ceja">Para vender por Marketplace y WhatsApp</p>
+        <h1 id="t-foto">Toma la foto. Nosotros hacemos el <em>video que vende</em>.</h1>
+        <p class="bajada">Enséñanos lo que vendes y dinos cuánto cuesta. En unos minutos tienes el video y el texto listos para publicar.</p>
+        <div class="hero-accion panel-foto">
+          <label class="btn primario grande" for="in-foto">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+            Tomar o elegir una foto
+          </label>
+          <input id="in-foto" class="oculto-accesible" type="file" accept="image/*">
+          <p class="pista">Que se vea completo y con buena luz. No importa si el fondo es tu mesa.</p>
+          <p class="aviso" id="e-foto" role="alert" hidden></p>
+          <button type="button" id="btn-sin-foto" class="btn secundario" hidden>No tengo foto, o es un servicio</button>
+        </div>
       </div>
-      <div class="panel">
-        <label class="btn primario grande" for="in-foto">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
-          Tomar o elegir una foto
-        </label>
-        <input id="in-foto" class="oculto-accesible" type="file" accept="image/*">
-        <p class="pista">Que se vea completo y con buena luz. No importa si el fondo es tu mesa.</p>
-        <p class="aviso" id="e-foto" role="alert" hidden></p>
-        <button type="button" id="btn-sin-foto" class="btn secundario" hidden>No tengo foto, o es un servicio</button>
+      <div class="abanico" aria-label="Videos hechos con una sola foto de celular">
+        <div class="tarjeta">
+          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/licuadora.jpg" src="/ejemplos/licuadora.mp4" aria-label="Video de ejemplo: licuadora"></video>
+          <figure><img src="/ejemplos/licuadora-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
+        </div>
+        <div class="tarjeta">
+          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/tenis.jpg" src="/ejemplos/tenis.mp4" aria-label="Video de ejemplo: tenis"></video>
+          <figure><img src="/ejemplos/tenis-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
+        </div>
+        <div class="tarjeta">
+          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/velas.jpg" src="/ejemplos/velas.mp4" aria-label="Video de ejemplo: vela artesanal"></video>
+          <figure><img src="/ejemplos/velas-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
+        </div>
+        <div class="tarjeta">
+          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/tamales.jpg" src="/ejemplos/tamales.mp4" aria-label="Video de ejemplo: tamales"></video>
+          <figure><img src="/ejemplos/tamales-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
+        </div>
+        <div class="tarjeta">
+          <video muted loop playsinline autoplay preload="metadata" poster="/ejemplos/mac.jpg" src="/ejemplos/mac.mp4" aria-label="Video de ejemplo: computadora"></video>
+          <figure><img src="/ejemplos/mac-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
+        </div>
       </div>
-      <ol class="como" aria-label="Cómo funciona">
-        <li><b>1</b> Tomas la foto</li>
-        <li><b>2</b> Me cuentas qué vendes y cuánto cuesta</li>
-        <li><b>3</b> En 3 a 5 minutos, tu video está listo</li>
+      <ol class="promesas" aria-label="Cómo trabajamos">
+        <li><b>01</b><strong>Es tu artículo, no uno parecido</strong><span>Le ponemos mejor luz y fondo, y revisamos contra tu foto que siga siendo el mismo.</span></li>
+        <li><b>02</b><strong>Solo lo que tú dijiste</strong><span>Precio, estado, envíos: si no lo dijiste, no sale en el anuncio.</span></li>
+        <li><b>03</b><strong>Listo en 3 a 5 minutos</strong><span>Video vertical y texto para publicar. Si algo no te gusta, pides el cambio.</span></li>
       </ol>
     </section>
 
