@@ -18,7 +18,8 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - Datos: el video y la publicación usan solo hechos confirmados por el vendedor.
   `checkFacts` rechaza cualquier cifra que no esté en los hechos.
 - El vendedor aporta hechos; el agente toma las decisiones creativas y las explica (`decisions`).
-- Máximo 3 preguntas, solo si afectan la venta.
+- Cero preguntas (decisión de Saúl, 10-dic): el agente trabaja con la foto y lo dicho; al final el vendedor solo aprueba
+  («Sí, me gusta» / «Cambiar algo»). Lo que falta no se inventa: se omite y se sugiere como mejora (`tips`, sin estadísticas inventadas).
 - Estado vivo: PROJECT-STATE.md (único archivo de estado).
 
 ## Cómo correr

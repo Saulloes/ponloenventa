@@ -17,14 +17,28 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
   Costos aprox.: base < $0.20 MXN; + Veo Lite 4 s ≈ $2–4 MXN; + Veo Fast 4 s ≈ $6–9 MXN.
 - Licencia AGPL aceptada (código abierto no preocupa: el valor es la distribución).
 - Fotos de velas: vendedora real, autorizó su uso (samples/velas/). Primera prueba: vela-3.
-- Llave Vertex nueva separada del bot de IA a Domicilio, nombre «Ponlo en venta» (pendiente guardarla en 1Password).
+- Llave Vertex nueva separada del bot de IA a Domicilio, nombre «Ponlo en venta», guardada en 1Password.
 
 ## Pendiente
-- [ ] 1Password CLI: integración activada en la app, pero `op` desde la sesión de Claude por remote-control dice «No accounts configured». Probar desde sesión de Claude Code en la app de escritorio.
-- [ ] Terminar llave «Ponlo en venta» (service account iaad-gemini, restringida a Vertex AI API), guardarla en 1Password y ajustar VERTEX_KEY_REF en .env.
+- [x] 1Password CLI: desde la sesión de Claude Code en la app de escritorio `op` sí lee la cuenta (10-dic, 18:08).
+- [x] Llave «Ponlo en venta» creada y en 1Password (restringida a Agent Platform API = antes Vertex AI API). Gemini y Veo responden (10-dic).
 - [ ] Budget de $20 en Billing (sin contar créditos), alertas 50/90/100%.
-- [ ] Prueba con vela-3: análisis Gemini + video base + clip Veo Lite y Fast, con verificación de fidelidad, costo y tiempo.
-- [ ] App web para celular: guía de foto, voz (dictado), preguntas, progreso, descarga.
+- [x] Prueba con vela-3 (10-dic). `scripts/demo.mjs samples/velas` y `scripts/veo-test.mjs samples/velas`. Resultados en `out/vela-3/`.
+  - Caso: texto FICTICIO estilo audio dictado (Saúl autorizó inventarlo). Fotos reales autorizadas.
+  - Base (Gemini + recorte + FFmpeg): 11.8 s de video, fact-check OK, ~58 s de proceso (análisis 23.5 · recorte 10.8 · plan 6.2 · render 17.9). Costo ≈ centavos.
+  - Veo 4 s, ~40–45 s por clip. «Nuestro» = Veo anima nuestra composición; «directo» = foto + texto crudos del vendedor.
+    - nuestro Lite (2 intentos): NO PASA. Inventa texto en el vaso y lo hace más alto (proporción 0.90 → 1.10–1.15).
+    - nuestro Fast (2 intentos): NO PASA. Mejor luz y sin texto grande, pero también alarga el vaso (0.90 → 1.04–1.12).
+    - directo Lite: conserva el artículo (0.90 → 0.88) pero es la misma foto con un zoom leve: mesa, silla y piso de fondo. No parece anuncio.
+  - Aprendizajes: (1) el juez Gemini solo NO basta: dio 5/5 a un clip con el vaso deformado; la revisión numérica de proporción sí lo detectó. (2) Sobre fondo de estudio Veo «re-imagina» el artículo; con la foto completa lo respeta.
+- [ ] Siguiente prueba de Veo: que Veo genere SOLO el fondo/ambiente (luz, superficie, partículas) y componer encima el artículo real con nuestro movimiento. Fidelidad por construcción, sin depender del juez.
+- [ ] Arreglar en el video base: recorte del borde inferior del vaso (queda chueco), escena 2 repite casi el mismo encuadre que la 1.
+- [ ] `op` pide autorización en cada corrida y un prompt sin atender tumba la corrida (pasó una vez). Leer la llave una vez por sesión o reintentar.
+- [x] Cero preguntas (decisión de Saúl 10-dic): fuera `questions`; entran `seller_wishes` (lo que pidió) y `tips` (sugerencias tipo LinkedIn, sin porcentajes inventados).
+- [ ] Diferenciador (Saúl, 10-dic): no ser un wrapper de Veo. Misma foto + mismo texto → nuestro resultado debe ser claramente mejor que Veo directo. Harness: revisiones fuertes, dirección de anuncios basada en lo que mejor funciona (no genérica), y facilidad total para quien no usa IA. Comparación lado a lado para el video demo.
+- [ ] Sugerencias con cifras («agrega precio y sube X%»): solo con dato real y fuente; mientras, sin porcentaje. «Excelente» cuando ya está completo.
+- [ ] Idea (10-dic): dos modos de entrada. **Libre** (habla o escribe como quiera) y **Guiado** (casillas/opciones: para qué es —Marketplace, estado de WhatsApp—, estilo —temporada, elegante, alegre—, qué resaltar). Opciones en vez de libertad total = mejores resultados para quien no sabe pedirle a la IA. Las opciones se pueden proponer a partir de la foto.
+- [ ] App web para celular: guía de foto, voz (dictado), progreso, aprobación («Sí, me gusta» / «Cambiar algo»), sugerencias, descarga.
 - [ ] Encuadre de detalles: las cajas del modelo son aproximadas; agregar paso de verificación (el agente revisa su recorte).
 - [ ] Música o sonido (hoy: pista silenciosa).
 - [ ] Panel Deska. Restricciones leídas en docs: sin micrófono/cámara en panel; un panel con acciones MCP (`agent`) no puede declarar `network`. Definir diseño.

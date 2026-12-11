@@ -7,7 +7,7 @@ en Facebook Marketplace o WhatsApp y no sabe de diseño, edición ni prompts.
 
 ## Qué hace el agente
 1. **Mira la foto** y separa lo que *ve* de lo que el vendedor *dijo*.
-2. **Pregunta** solo lo que afecta la venta (máx. 3): zona de entrega, confirmar modelo, etc.
+2. **No pregunta**: trabaja con la foto y lo que dijiste; si falta algo que vende (precio, zona), te lo sugiere.
 3. **Dirige el video**: orden de escenas, acercamientos, ritmo, color, textos. Explica sus decisiones.
 4. **Se revisa**: un guardia rechaza cualquier cifra que el vendedor no confirmó.
 5. **Usa herramientas**: recorta el artículo (modelo abierto, local) y renderiza con FFmpeg.
@@ -27,13 +27,13 @@ Requiere Node 20+. El cerebro usa Gemini en Vertex AI (`VERTEX_API_KEY` o refere
 ## Material de prueba
 `samples/raquetas/foto.jpg`: «Wilson tennis rackets Clash 100 and Blade 98», por Jjanhone,
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0), vía Wikimedia Commons.
-El vendedor, el precio y la zona del caso son ficticios.
+El vendedor y el precio del caso son ficticios.
 
 ## Estructura
 - `src/agent.mjs` — análisis, dirección creativa, guardia de hechos
 - `src/cutout.mjs` — recorte local
 - `src/render.mjs` — composición y video (sharp + FFmpeg)
-- `src/pipeline.mjs` — flujo en dos pasos (`start` → preguntas → `finish`)
+- `src/pipeline.mjs` — flujo en dos pasos (`start` → sugerencias → `finish`; sin preguntas)
 - `scripts/demo.mjs` — caso reproducible
 
 `samples/velas/`: fotos reales de una vendedora de velas, usadas con su autorización.

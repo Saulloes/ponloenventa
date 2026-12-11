@@ -1,33 +1,26 @@
 // Caso de prueba reproducible: node scripts/demo.mjs [carpeta de muestra]
-// La muestra tiene foto.jpg y caso.json { seller_text, answers }.
+// La muestra tiene caso.json { foto?, seller_text } y la foto (foto.jpg si caso.foto no dice otra).
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { start, finish } from '../src/pipeline.mjs';
 
 const dir = path.resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) || 'samples/raquetas');
 const caso = JSON.parse(await readFile(path.join(dir, 'caso.json'), 'utf8'));
-const workDir = path.resolve('out', path.basename(dir));
+const foto = caso.foto || 'foto.jpg';
+const workDir = path.resolve('out', caso.foto ? path.parse(foto).name : path.basename(dir));
 const log = (m) => console.log('·', m);
 
 const reuse = process.argv.includes('--reuse');
-const state = reuse ? JSON.parse(await readFile(path.join(workDir, 'analysis.json'), 'utf8')) : await start({ imagePath: path.join(dir, 'foto.jpg'), sellerText: caso.seller_text, workDir, log });
+const state = reuse ? JSON.parse(await readFile(path.join(workDir, 'analysis.json'), 'utf8')) : await start({ imagePath: path.join(dir, foto), sellerText: caso.seller_text, workDir, log });
 const a = state.analysis;
 console.log(`\nVE: ${a.item_name_guess} (${a.items_count_visible}) — foto ${a.photo_quality.score}/5${a.photo_quality.retake_tip ? ' · tip: ' + a.photo_quality.retake_tip : ''}`);
 console.log('HECHOS DEL VENDEDOR:', a.seller_facts);
-const answers = {};
-for (const q of a.questions) {
-  // El caso trae respuestas por palabras clave: el agente decide qué preguntar en cada corrida.
-  const hay = (q.id + ' ' + q.question).toLowerCase();
-  answers[q.id] = (caso.answers || []).find((a) => a.match.some((k) => hay.includes(k)))?.answer;
-  console.log(`PREGUNTA [${q.id}]: ${q.question}  →  ${answers[q.id] ?? '(sin respuesta)'}`);
-}
-// Respuestas del caso que no empataron por id se pasan como hechos sueltos.
-const extra = caso.extra_facts || [];
-state.analysis.seller_facts.push(...extra);
+if (a.seller_wishes?.length) console.log('PIDIÓ:', a.seller_wishes);
+(a.tips || []).forEach((t) => console.log(`SUGERENCIA: ${t.tip} — ${t.why}`));
 
 let planOverride;
 if (process.argv.includes('--replay')) planOverride = JSON.parse(await readFile(path.join(workDir, 'result.json'), 'utf8')).plan;
-const r = await finish(state, answers, { log, planOverride });
+const r = await finish(state, { log, planOverride });
 console.log('\nDECISIONES DEL AGENTE:');
 r.plan.decisions.forEach((d) => console.log('  –', d));
 console.log('\nESCENAS:');

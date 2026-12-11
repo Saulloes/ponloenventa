@@ -5,7 +5,7 @@ import { analyze, plan as makePlan, checkFacts } from './agent.mjs';
 import { cutout } from './cutout.mjs';
 import { render } from './render.mjs';
 
-// Paso 1: ver la foto, entender, decidir si hay que preguntar algo.
+// Paso 1: ver la foto y entender lo dicho. Sin preguntas: lo que falta se sugiere (tips).
 export async function start({ imagePath, sellerText, workDir, log = () => {} }) {
   await mkdir(workDir, { recursive: true });
   log('Viendo tu foto…');
@@ -18,10 +18,9 @@ export async function start({ imagePath, sellerText, workDir, log = () => {} }) 
   return state;
 }
 
-// Paso 2: con las respuestas (si hubo preguntas), dirigir y renderizar.
-export async function finish(state, answers = {}, { log = () => {}, planOverride } = {}) {
+// Paso 2: dirigir y renderizar. Al final el vendedor solo aprueba o pide un cambio.
+export async function finish(state, { log = () => {}, planOverride } = {}) {
   const facts = [...state.analysis.seller_facts];
-  for (const q of state.analysis.questions) if (answers[q.id]) facts.push(`${q.question} → ${answers[q.id]}`);
   log('Decidiendo cómo presentarlo…');
   let p = planOverride ? { data: planOverride, meta: { label: 'plan (reusado)', ms: 0 } } : await makePlan({ analysis: state.analysis, facts });
   let problems = checkFacts(p.data, facts);

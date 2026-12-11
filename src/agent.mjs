@@ -36,19 +36,22 @@ const ANALYZE_SCHEMA = {
       description: 'Hechos que el VENDEDOR dijo explícitamente (qué es, estado, precio, entrega, zona…). Cada uno como frase corta.',
       items: { type: 'string' },
     },
-    questions: {
+    seller_wishes: {
+      type: 'array',
+      description: 'Lo que el vendedor PIDIÓ sobre cómo debe verse o dónde lo va a publicar (ej. "que se vea navideño", "para mi estado de WhatsApp"). Vacío si no pidió nada.',
+      items: { type: 'string' },
+    },
+    tips: {
       type: 'array',
       maxItems: 3,
-      description: 'Solo preguntas cuya respuesta cambia la venta (precio ambiguo, marca/modelo por confirmar, estado no dicho, zona de entrega). Cortas, en tono amable, con opciones sugeridas.',
+      description: 'Sugerencias para que el vendedor venda mejor la PRÓXIMA vez o complete la publicación (dato que falta, mejor foto). Solo si de verdad ayudan; vacío si ya está muy bien. No inventes porcentajes ni estadísticas.',
       items: {
         type: 'object',
         properties: {
-          id: { type: 'string' },
-          question: { type: 'string' },
-          why: { type: 'string' },
-          suggested_answers: { type: 'array', items: { type: 'string' }, maxItems: 4 },
+          tip: { type: 'string', description: 'Acción corta y concreta, ej. "Di dónde entregas"' },
+          why: { type: 'string', description: 'Por qué ayuda a vender, en una frase sencilla' },
         },
-        required: ['id', 'question', 'why', 'suggested_answers'],
+        required: ['tip', 'why'],
         additionalProperties: false,
       },
     },
@@ -64,7 +67,7 @@ const ANALYZE_SCHEMA = {
       },
     },
   },
-  required: ['item_name_guess', 'items_count_visible', 'visible_details', 'photo_quality', 'seller_facts', 'questions', 'detail_regions'],
+  required: ['item_name_guess', 'items_count_visible', 'visible_details', 'photo_quality', 'seller_facts', 'seller_wishes', 'tips', 'detail_regions'],
   additionalProperties: false,
 };
 
@@ -72,10 +75,11 @@ const ANALYZE_SYSTEM = `Eres "Ponlo en venta", un asistente que ayuda a gente co
 Tu trabajo en este paso: mirar la foto real y leer lo que dijo el vendedor.
 Reglas de fidelidad:
 - Separa lo que VES de lo que el vendedor DIJO. Nunca conviertas una suposición en hecho.
-- Marca, modelo, talla, estado, precio y entrega solo cuentan como hechos si el vendedor los dijo. Si los ves pero no los dijo, pregunta para confirmar.
+- Marca, modelo, talla, estado, precio y entrega solo cuentan como hechos si el vendedor los dijo. Lo que solo ves NO es hecho de venta.
 - Si ves desgaste, raspones o detalles, anótalos: el comprador los va a ver.
-- Si en la foto LEES modelo, versión, talla o medidas que el vendedor no dijo, tu primera pregunta agrupa lo leído para confirmarlo (ej. "En la etiqueta leo X y Y, ¿lo pongo así?").
-- Pregunta como máximo 3 cosas, solo si afectan la venta. Si el precio no deja claro si es por pieza o por todo, pregúntalo. Si falta zona de entrega, pregúntala.
+- NO haces preguntas: el vendedor no quiere platicar con una máquina. Trabajas con la foto y lo que dijo.
+- Si falta algo que vende (precio, zona de entrega, estado) o la foto se puede mejorar, déjalo como sugerencia en tips, amable y concreta. Si ya está muy bien, tips vacío.
+- Si el vendedor pidió un estilo o dijo dónde lo va a publicar, anótalo en seller_wishes.
 - Habla en español de México, cálido y directo, como un amigo que sabe vender.
 - La foto sirve si el artículo completo se ve y está razonablemente enfocado; no exijas perfección.`;
 
@@ -157,7 +161,7 @@ export async function plan({ analysis, facts }) {
     label: 'plan',
     system: PLAN_SYSTEM,
     schema: PLAN_SCHEMA,
-    prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (para decidir encuadre y detalles; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nDiseña el video y el texto de la publicación.`,
+    prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (para decidir encuadre y detalles; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nLO QUE PIDIÓ EL VENDEDOR SOBRE EL ESTILO (tómalo en cuenta; tú decides cómo lograrlo y lo explicas):\n${(analysis.seller_wishes || []).map((f) => '- ' + f).join('\n') || '- (nada)'}\n\nDiseña el video y el texto de la publicación.`,
   });
 }
 
