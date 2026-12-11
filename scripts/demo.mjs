@@ -11,7 +11,7 @@ const workDir = path.resolve('out', caso.foto ? path.parse(foto).name : path.bas
 const log = (m) => console.log('·', m);
 
 const reuse = process.argv.includes('--reuse');
-const state = reuse ? JSON.parse(await readFile(path.join(workDir, 'analysis.json'), 'utf8')) : await start({ imagePath: path.join(dir, foto), sellerText: caso.seller_text, workDir, log });
+const state = reuse ? JSON.parse(await readFile(path.join(workDir, 'analysis.json'), 'utf8')) : await start({ imagePath: path.join(dir, foto), sellerText: caso.seller_text, audioPath: caso.audio ? path.join(dir, caso.audio) : undefined, workDir, log });
 const a = state.analysis;
 console.log(`\nVE: ${a.item_name_guess} (${a.items_count_visible}) — foto ${a.photo_quality.score}/5${a.photo_quality.retake_tip ? ' · tip: ' + a.photo_quality.retake_tip : ''}`);
 console.log('HECHOS DEL VENDEDOR:', a.seller_facts);
@@ -25,6 +25,8 @@ console.log('\nDECISIONES DEL AGENTE:');
 r.plan.decisions.forEach((d) => console.log('  –', d));
 console.log('\nESCENAS:');
 r.plan.scenes.forEach((s, i) => console.log(`  ${i + 1}. ${s.type} ${s.duration}s ${s.motion} | ${s.title} | ${s.subtitle} ${s.bullets.join(' / ')}`));
+console.log('\nBITÁCORA DE AGENTES:');
+r.bitacora.forEach((b) => console.log(`  [${b.rol.split(':')[0]}]${b.ok === false ? ' ⚠' : ''} ${b.hizo}`));
 console.log(`\nFACT-CHECK: ${r.fact_check.ok ? 'OK' : JSON.stringify(r.fact_check.problems)}`);
 console.log('TIEMPOS:', r.trace.map((t) => `${t.label} ${(t.ms / 1000).toFixed(1)}s`).join(' · '));
 console.log(`\nVIDEO: ${r.video.path} (${r.video.duration}s)`);

@@ -5,13 +5,35 @@
 Para quien quiere vender algo que ya tiene en casa (unas raquetas, una bici, una licuadora)
 en Facebook Marketplace o WhatsApp y no sabe de diseño, edición ni prompts.
 
-## Qué hace el agente
-1. **Mira la foto** y separa lo que *ve* de lo que el vendedor *dijo*.
-2. **No pregunta**: trabaja con la foto y lo que dijiste; si falta algo que vende (precio, zona), te lo sugiere.
-3. **Dirige el video**: orden de escenas, acercamientos, ritmo, color, textos. Explica sus decisiones.
-4. **Se revisa**: un guardia rechaza cualquier cifra que el vendedor no confirmó.
-5. **Usa herramientas**: recorta el artículo (modelo abierto, local) y renderiza con FFmpeg.
-6. **Entrega**: MP4 vertical 1080×1920 + título y descripción para Marketplace + mensaje de WhatsApp.
+## Los agentes y cómo se pasan el trabajo
+No es un chat: el vendedor da una foto y cuenta qué vende (hablando o escribiendo), y un equipo de agentes hace el trabajo completo.
+Cada uno deja una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
+
+```mermaid
+flowchart LR
+  V([Vendedor:<br/>foto + audio o texto]) --> O[Oído<br/>audio → texto literal]
+  O --> A[Analista<br/>separa lo que SE VE<br/>de lo que se DIJO]
+  V --> A
+  A --> F1{Verificador<br/>de fidelidad<br/>¿recorte completo?}
+  F1 --> D[Director<br/>escenas, lugar, textos<br/>y explica por qué]
+  D --> H{Verificador<br/>de hechos<br/>¿cifras confirmadas?}
+  H -- no: se regresa --> D
+  H -- sí --> R[Render<br/>píxeles reales + movimiento]
+  R --> F2{Verificador<br/>de fidelidad<br/>mide proporción<br/>foto vs. video}
+  F2 -- igual --> E([Video + publicación<br/>+ sugerencias])
+  F2 -- cambió --> X([No se entrega así])
+```
+
+| Agente | Qué decide | Código |
+|---|---|---|
+| Oído | Transcribe el audio tal como se dijo; lo que no se entiende no se inventa | `src/transcribe.mjs` |
+| Analista | Qué se ve, qué dijo el vendedor, qué pidió y qué le conviene agregar (sugerencias, sin preguntas) | `src/agent.mjs` → `analyze` |
+| Director | Orden de escenas, acercamientos, lugar, textos con la voz del vendedor; explica sus decisiones | `src/agent.mjs` → `plan` |
+| Verificador de hechos | Rechaza cualquier cifra que el vendedor no dijo y regresa el plan al director | `src/agent.mjs` → `checkFacts` |
+| Render | Recorta el artículo de la foto real y arma el video (FFmpeg) | `src/cutout.mjs`, `src/render.mjs` |
+| Verificador de fidelidad | Mide con números (no con opinión) que el artículo del video sea el de la foto | `src/fidelity.mjs` |
+
+Entrega: MP4 vertical 1080×1920 + título y descripción para Marketplace + mensaje de WhatsApp.
 
 ## Fidelidad
 El artículo nunca se redibuja con IA. Sus píxeles se copian de la foto original; solo cambian
@@ -30,12 +52,15 @@ Requiere Node 20+. El cerebro usa Gemini en Vertex AI (`VERTEX_API_KEY` o refere
 El vendedor y el precio del caso son ficticios.
 
 ## Estructura
-- `src/agent.mjs` — análisis, dirección creativa, guardia de hechos
+- `src/agent.mjs` — analista, director y verificador de hechos
+- `src/transcribe.mjs` — oído (dictado)
+- `src/fidelity.mjs` — verificador de fidelidad
 - `src/cutout.mjs` — recorte local
 - `src/render.mjs` — composición y video (sharp + FFmpeg)
-- `src/pipeline.mjs` — flujo en dos pasos (`start` → sugerencias → `finish`; sin preguntas)
+- `src/pipeline.mjs` — orquesta a los agentes y escribe la bitácora (`start` → `finish`; sin preguntas)
 - `src/veo.mjs` — Veo en Vertex (fondo generado; el artículo real se compone encima)
 - `scripts/demo.mjs` — caso reproducible
+- `scripts/dictado-test.mjs` — prueba del dictado con audios con ruido
 - `scripts/veo-test.mjs`, `scripts/veo-bg-test.mjs` — pruebas de Veo con verificación de fidelidad
 - `.claude/agents/` y `docs/proceso-ia.md` — cómo usamos agents de IA para construir esto (juez, usuaria de prueba, revisor)
 - `docs/deskathon-reglas.md`, `docs/investigacion-herramientas.md` — reglas del evento y estudio de herramientas similares

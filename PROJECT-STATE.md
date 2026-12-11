@@ -28,7 +28,13 @@ Requisitos: repo público, video ≤ 2 min visible sin cuenta, descripción. Pan
 - [x] Plan creativo con plantilla de anuncio (artículo + qué es + precio en 0–2 s → detalle → datos → cierre; legible sin sonido).
 - [x] El agente decide el lugar (`plan.scene`: descripción para el vendedor + prompt del escenario vacío + ángulo). Con la vela eligió otoño sobre navidad y lo explicó. `scripts/veo-bg-test.mjs` ya usa ese prompt.
 - [x] Voz del vendedor: la publicación conserva sus palabras («calabacitas y hojitas», «huele bien rico») y las decisiones se explican sin jerga.
-- [ ] Revisiones dentro del pipeline: que el agente revise su propio recorte (¿artículo completo?, ¿borde cortado?) y actúe (reintento o aviso), y verificación numérica cuando un modelo toque el artículo. Hoy viven solo en scripts de prueba.
+- [x] Agentes con rol a la vista (10-dic): oído → analista → director → verificador de hechos → render → verificador de fidelidad. Cada uno escribe en `out/<caso>/bitacora.md` qué hizo y por qué. Diagrama en README.
+- [x] Verificador de fidelidad dentro del pipeline (`src/fidelity.mjs`): (1) ¿el recorte salió completo?; (2) mide la proporción del artículo en el video terminado contra la foto (tolerancia ±8%). Vela 3: 0.905 → 0.900 (pasa). Prueba negativa con video estirado 20%: lo detecta (+19.2%). Tarda ~3–4 s, $0.
+  - Límite: mide proporción, no detecta todavía un borde mal recortado (la base «mocha» del vaso) ni cambios de color o texto inventado.
+- [x] Dictado (`src/transcribe.mjs`, `scripts/dictado-test.mjs`): Gemini 4 Hydrogen con audio directo, «pensar poco». 3 audios de 7–10 s con ruido y frases cortadas: 3 de 3 correctos, cifras en número. **Tiempo 4.7–10.8 s; costo US$0.002–0.004 por audio** (≈ 4–7 centavos MXN; precio público US$1.50/7.50 por millón de tokens).
+  - Los audios son voces sintéticas del sistema con ruido agregado, NO voz real. Falta probar con 2+ notas de voz reales de Saúl: `node --env-file=.env scripts/dictado-test.mjs nota1.m4a nota2.m4a`.
+  - Gemini Transcribe 1 (salió 10-dic, sí está en Vertex, solo regiones `us`/`eu`): 4.7 s pero en el audio más ruidoso transcribió «mi Ford ahora» en vez de «mi licuadora, es Oster». Una sola muestra; nos quedamos con Gemini 4 Hydrogen. Precio de Transcribe 1 en Vertex: sin fuente.
+  - Falta el botón en la web (mañana, con la app): grabar, ver el texto y corregirlo antes de enviar.
 - [ ] El plan tardó 43.9 s en la última corrida (antes 6–18 s): medir si es el esquema más largo o un reintento.
 - [ ] `camera_angle` salió «slightly_above» y la foto está a ~45°: el plan no ve la foto, solo la descripción. Pasarle la imagen o que el análisis reporte el ángulo.
 - Panel Deska (reglas nuevas): un panel con permiso `agent` (acciones, +3) no puede declarar `network`, y el nuestro necesita red para el backend. Ir por el +7 del panel; el +3 solo con un segundo panel y previa pregunta en el canal de dudas.
