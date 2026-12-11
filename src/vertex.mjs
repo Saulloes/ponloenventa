@@ -2,6 +2,8 @@
 // La llave NUNCA se guarda en archivos: viene de VERTEX_API_KEY o se lee de 1Password
 // en tiempo de ejecución con `op read` (referencia en VERTEX_KEY_REF).
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import http from 'node:http';
 
 export const PROJECT = process.env.VERTEX_PROJECT;
 const KEY_REF = process.env.VERTEX_KEY_REF;
@@ -14,8 +16,23 @@ export function apiKey() {
   return cachedKey;
 }
 
+// Desarrollo local: si PEV_KEY_AGENT apunta al socket de scripts/dev-key-agent.mjs, la llamada pasa por él
+// (la llave vive en la memoria de ese proceso y no se pide huella en cada corrida).
+function viaAgent(url, body, method) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: process.env.PEV_KEY_AGENT, path: '/proxy', method: 'POST', headers: { 'x-target': url, 'x-method': method } }, (res) => {
+      const c = [];
+      res.on('data', (d) => c.push(d));
+      res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => Buffer.concat(c).toString('utf8') }));
+    });
+    req.on('error', reject);
+    req.end(body ? JSON.stringify(body) : undefined);
+  });
+}
+
 export async function vfetch(url, body, { method = 'POST' } = {}) {
-  const r = await fetch(url, {
+  const useAgent = process.env.PEV_KEY_AGENT && !process.env.VERTEX_API_KEY && existsSync(process.env.PEV_KEY_AGENT);
+  const r = useAgent ? await viaAgent(url, body, method) : await fetch(url, {
     method,
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
     body: body ? JSON.stringify(body) : undefined,
