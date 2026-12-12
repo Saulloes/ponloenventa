@@ -17,7 +17,18 @@ import * as T from './text.mjs';
 
 const W = 1080, H = 1920, FPS = 24, XF = 0.3;
 export const AI_LABEL = 'Personaje creado con IA';
-const run = (args) => runProc(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { name: 'ffmpeg' });
+// En el servidor FFmpeg ve todos los núcleos del anfitrión y abre un hilo por núcleo en cada filtro: con un montaje de muchos filtros el
+// contenedor se queda sin hilos («Resource temporarily unavailable», visto en producción el 12-dic). Se acotan los hilos y, si aun así
+// falla por recursos, se reintenta una vez con un solo hilo.
+const HILOS = ['-filter_threads', '2', '-filter_complex_threads', '2'];
+const run = async (args) => {
+  const base = ['-hide_banner', '-loglevel', 'error', '-y'];
+  try { return await runProc(ffmpegPath, [...base, ...HILOS, ...args], { name: 'ffmpeg' }); }
+  catch (e) {
+    if (e?.name === 'AbortError' || !/temporarily unavailable|reinitializing filters|Cannot allocate/i.test(String(e?.message || e))) throw e;
+    return runProc(ffmpegPath, [...base, '-filter_threads', '1', '-filter_complex_threads', '1', '-threads', '1', ...args], { name: 'ffmpeg' });
+  }
+};
 const svgWrap = (inner, w = W, h = H) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
 const png = (svg, out) => sharp(Buffer.from(svg)).png({ compressionLevel: 2 }).toFile(out);
 const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };

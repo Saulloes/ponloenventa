@@ -19,6 +19,8 @@ Escrito el 11-dic-2026 (noche), con el producto que está en producción hoy. Su
 | Toma 9 | Excepción: la grabación de Deska es de escritorio y va a cuadro completo, con el texto en una franja abajo. |
 | Toma 10 | Excepción: captura de escritorio (GitHub) a la izquierda en 2/3 del cuadro, texto a la derecha. |
 
+> **Cambios del 12-dic (mandan sobre la tabla):** (1) Producción ya no pide código. (2) La toma 8 «El rechazo» se QUITA: Saúl decidió que los intentos descartados no se muestran al cliente ni en el video; sus 11 s se reparten entre la toma 6 (anuncio completo) y la 9 (Deska). (3) Toma 9 nueva: en Deska, un agente recibe «Prepárame un anuncio con Ponlo en venta…», usa las acciones del panel (plan, verificar, guardar) y el encargo aparece en «Ponlo en venta: acciones» con «Copiar encargo»; luego el panel «Ponlo en venta» con un video listo. Texto: «También vive en Deska: tu agente prepara el anuncio y el panel lo produce.»
+
 ## Guion por toma
 
 Narración: 206 palabras en 102 s hablados (la toma 6 va en silencio). Ninguna toma pasa de 140 palabras por minuto.
@@ -26,7 +28,7 @@ Narración: 206 palabras en 102 s hablados (la toma 6 va en silencio). Ninguna t
 | # | Tiempo | Qué se ve (pantalla exacta y qué se toca) | Texto en pantalla (A y B) | Narración (solo B) |
 |---|---|---|---|---|
 | 1 | 0:00–0:07 | Izquierda: la foto casera de la vela, tal como está en el teléfono (la misma que se va a subir). Sin tocar nada. | «Tienes un negocio.» → «Necesitas anuncios en video. No sabes editar ni usar IA.» | «Tienes un negocio. Necesitas anuncios en video y no sabes editar ni usar IA.» |
-| 2 | 0:07–0:13 | Portada de `www.ponloenventa.com` (ya con el código puesto): título «Tu negocio ya tiene quien le haga los anuncios.» y los ejemplos. Se toca **«Hacer mi anuncio»**. | «Ponlo en venta» (grande) → «Cuentas qué vendes. Recibes el anuncio hecho.» | «Esto es Ponlo en venta. Cuentas qué vendes y recibes el anuncio hecho.» |
+| 2 | 0:07–0:13 | Portada de `www.ponloenventa.com` (sin código: producción está abierta): título «Tu negocio ya tiene quien le haga los anuncios.» y los ejemplos. Se toca **«Hacer mi anuncio»**. | «Ponlo en venta» (grande) → «Cuentas qué vendes. Recibes el anuncio hecho.» | «Esto es Ponlo en venta. Cuentas qué vendes y recibes el anuncio hecho.» |
 | 3 | 0:13–0:18 | Hoja «¿Cómo quieres tu anuncio?». Se toca **«Con foto»** y se elige la foto de la vela. | «Con foto o sin foto (para servicios).» | «Con foto o sin foto. Aquí, la foto de una vela.» |
 | 4 | 0:18–0:31 | Pantalla «Cuéntanos qué vendes». Se escribe el encargo (ver «Encargo del demo»), se llena «Nombre de tu negocio», se toca **«Subir logo»**, se toca el chip de tono **«De temporada»** y luego **«Hacer mi video»**. La escritura va acelerada. | «Lo escribes con tus palabras.» → «Nombre, logo y tono. Sin más preguntas.» Chico, abajo: «Negocio real: Espíritu Creative Art, Guadalajara». | «Escribes qué vendes, con tus palabras. Pones el nombre y el logo de tu negocio, eliges un tono, y ya. No hay más preguntas.» |
 | 5a | 0:31–0:40 | Pantalla «Ya estamos haciendo tu video» → bloque **«Tu equipo de IA trabajando»**. La lista del equipo pasa de «esperando» a «trabajando» y «listo». Aparece la nota del Guionista con el guion entre comillas y la del Revisor de datos con «✓ Pasa la revisión». Rótulo fijo durante 5a–5c: **«Acelerado. Real: [M:SS de esta toma]»** (el reloj de la propia pantalla se deja visible). | «Ahora trabaja un equipo de agentes.» → «El guionista escribe. Un revisor compara cada dato con lo que dijiste.» | «Ahora trabaja un equipo de agentes. El guionista escribe; un revisor compara cada dato con lo que tú dijiste.» |
@@ -75,7 +77,7 @@ No se arma un rechazo con el modo simulado ni con capturas retocadas.
 
 ## Lo que Saúl debe grabar (en orden)
 
-Antes de empezar: producción arriba y sin lotes corriendo (una prueba tardó 451 s por competir por cuota); teléfono en No molestar; entrar con el código **antes** de grabar para que no salga en pantalla.
+Antes de empezar: producción arriba y sin lotes corriendo (una prueba tardó 451 s por competir por cuota); teléfono en No molestar; no hay código que escribir.
 
 | # | Qué | Cómo | Duración cruda | Sale en |
 |---|---|---|---|---|

@@ -29,7 +29,18 @@ const onColor = (hex) => (lum(hex) > 0.6 ? '#111111' : '#ffffff');
 const svgWrap = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${inner}</svg>`;
 
 // FFmpeg con errores de arranque manejados y que muere si el trabajo se cancela (src/cancel.mjs).
-const run = (args) => runProc(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { name: 'ffmpeg' });
+// En el servidor FFmpeg ve todos los núcleos del anfitrión y abre un hilo por núcleo en cada filtro: con un montaje de muchos filtros el
+// contenedor se queda sin hilos («Resource temporarily unavailable», visto en producción el 12-dic). Se acotan los hilos y, si aun así
+// falla por recursos, se reintenta una vez con un solo hilo.
+const HILOS = ['-filter_threads', '2', '-filter_complex_threads', '2'];
+const run = async (args) => {
+  const base = ['-hide_banner', '-loglevel', 'error', '-y'];
+  try { return await runProc(ffmpegPath, [...base, ...HILOS, ...args], { name: 'ffmpeg' }); }
+  catch (e) {
+    if (e?.name === 'AbortError' || !/temporarily unavailable|reinitializing filters|Cannot allocate/i.test(String(e?.message || e))) throw e;
+    return runProc(ffmpegPath, [...base, '-filter_threads', '1', '-filter_complex_threads', '1', '-threads', '1', ...args], { name: 'ffmpeg' });
+  }
+};
 
 async function makeBackground(style, accent, out) {
   const s = STYLES[style];

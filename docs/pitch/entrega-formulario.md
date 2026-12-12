@@ -4,28 +4,28 @@ Escrito el 11-dic-2026 (noche). Sustituye a `docs/pitch/descripcion-entrega.md` 
 
 - Cada campo trae dos opciones: **A, directa-llana** y **B, directa-técnica**. Se pega una.
 - Los conteos incluyen espacios y signos. Están hechos a mano, palabra por palabra, porque este agente no puede correr comandos: el contador del formulario manda. Todos dejan margen.
-- `[CÓDIGO]` es el código de acceso para el jurado. Saúl lo pega desde 1Password; no se escribe en el repo. Está contado como 8 caracteres: si el código real mide otra cosa, ajustar el conteo.
+- Sin código de acceso: producción está abierta durante la evaluación (decisión de Saúl, 12-dic). Los conteos de «Cómo se usa» bajaron; volver a contar antes de pegar.
 - Los nombres y límites de los campos vienen del encargo del coordinador; el formulario de «Mi equipo» no es público. [VERIFICAR] contra el formulario real.
 
 ## 1. Qué problema resuelve y para quién (≤400)
 
 **A, llana — 316 caracteres**
 
-Quien tiene un negocio chico (velas, café, pan, clases, servicios) necesita anuncios en video para sus redes y no sabe editar ni usar IA. Ponlo en venta se lo entrega hecho: cuenta qué vende, sube una foto si tiene, y en unos 3 minutos recibe un video vertical de unos 10 segundos con voz y el texto para publicarlo.
+Quien tiene un negocio (velas, café, pan, clases, servicios) necesita anuncios en video para sus redes y no sabe editar ni usar IA. Ponlo en venta se lo entrega hecho: cuenta qué vende, sube una foto si tiene, y en unos 3 minutos recibe un video vertical de unos 10 segundos con voz y el texto para publicarlo.
 
 **B, técnica — 372 caracteres**
 
-Dueños de negocios chicos necesitan anuncios en video y no saben editar ni escribir prompts. Ponlo en venta recibe una foto (opcional) y un texto libre, y devuelve un MP4 vertical 1080×1920 de unos 10 s con personaje ficticio con voz, la foto real sin redibujar, subtítulos, nombre y logo, y el texto para publicar. Unos 2 min y US$0.60–0.65 por video (estimado de lista).
+Dueños de negocio necesitan anuncios en video y no saben editar ni escribir prompts. Ponlo en venta recibe una foto (opcional) y un texto libre, y devuelve un MP4 vertical 1080×1920 de unos 10 s con personaje ficticio con voz, la foto real sin redibujar, subtítulos, nombre y logo, y el texto para publicar. Unos 2 min y US$0.60–0.65 por video (estimado de lista).
 
 ## 2. Cómo se usa (≤400)
 
 **A, llana — 352 caracteres** (con `[CÓDIGO]` de 8)
 
-1. Entra a www.ponloenventa.com y escribe el código: [CÓDIGO]. 2. Toca «Hacer mi anuncio» y elige «Con foto» o «Sin foto». 3. Cuenta qué vendes; si quieres, pon nombre y logo. 4. Espera unos 3 minutos viendo trabajar al equipo. 5. Descarga o comparte tu video y copia el texto. En el video demo se ve todo ese recorrido con una vela de un negocio real.
+1. Entra a www.ponloenventa.com. 2. Toca «Hacer mi anuncio» y elige «Con foto» o «Sin foto». 3. Cuenta qué vendes; si quieres, pon nombre y logo. 4. Espera unos 3 minutos viendo trabajar al equipo. 5. Descarga o comparte tu video y copia el texto. En el video demo se ve todo ese recorrido con una vela de un negocio real.
 
 **B, técnica — 364 caracteres** (con `[CÓDIGO]` de 8)
 
-Web (móvil o escritorio): www.ponloenventa.com, código [CÓDIGO]. «Hacer mi anuncio» → «Con foto» o «Sin foto» → texto libre + chips (precio, horario, entrega, zona, tono), nombre y logo opcionales → pantalla con cada paso real del equipo → MP4 + texto; «Cambiar algo» rehace el video. Sin llave: npm ci && npm run start:fake. El demo graba ese flujo en producción.
+Web (móvil o escritorio): www.ponloenventa.com. «Hacer mi anuncio» → «Con foto» o «Sin foto» → texto libre + chips (precio, horario, entrega, zona, tono), nombre y logo opcionales → pantalla con cada paso real del equipo → MP4 + texto; «Cambiar algo» rehace el video. Sin llave: npm ci && npm run start:fake. El demo graba ese flujo en producción.
 
 ## 3. Cómo usaron agentes de IA (≤400)
 
