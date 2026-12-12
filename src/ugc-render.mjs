@@ -597,7 +597,7 @@ export async function renderUgc({ clipPath, photoPath, script, title = '', price
   // Sin aire sobre la cabeza, el clip baja `shift` px: la tarjeta no tapa la cara. El hueco de arriba se llena estirando el borde
   // superior del propio clip (el mismo techo o pared, sin oscurecer): antes era una copia oscura y borrosa que se veía como franja.
   // En pantalla dividida el clip SUBE (shift < 0): lo que se descubre abajo lo tapa la franja.
-  let fg = shift > 0 ? `${base},split[ma][mb];[mb]crop=${W}:24:0:0,scale=${W / 4}:${H / 4},boxblur=6:2,scale=${W}:${H}[mbg];[mbg][ma]overlay=0:${shift}[m0];`
+  let fg = shift > 0 ? `${base},split[ma][mb];[mb]crop=${W}:24:0:0,scale=${W / 4}:${H / 4},boxblur=6:2,scale=${W}:${H},setsar=1[mbg];[mbg][ma]overlay=0:${shift}[m0];`
     : shift < 0 ? `${base},crop=${W}:${H + shift}:0:${-shift},pad=${W}:${H}:0:0:black[m0];` : `${base}[m0];`;
   overlays.forEach((o, k) => {
     inputs.push('-i', o.file);
@@ -624,7 +624,7 @@ export async function renderUgc({ clipPath, photoPath, script, title = '', price
     n++;
   });
   const total = D + closeDur;
-  fg += `[c${closeLayers.length}]trim=duration=${closeDur.toFixed(3)},setpts=PTS-STARTPTS,setsar=1,fps=${FPS},settb=1/${FPS}[close];[main][close]xfade=transition=fade:duration=${XF}:offset=${D.toFixed(3)},format=yuv420p[v];`;
+  fg += `[c${closeLayers.length}]trim=duration=${closeDur.toFixed(3)},setpts=PTS-STARTPTS,setsar=1,fps=${FPS},settb=1/${FPS}[close];[main][close]xfade=transition=fade:duration=${XF}:offset=${D.toFixed(3)},format=yuv420p,setsar=1[v];`;
   // Audio: el del clip, tal cual. Filtro OPCIONAL (PEV_UGC_AUDIO=limpio, apagado por defecto): pasa-altos 90 Hz + pasa-bajos 9 kHz + compuerta
   // suave (máx. −9 dB entre palabras). Medido el 11-dic en 17 clips guardados: no cambia el cuerpo de la voz (≤0.06 dB) pero le quita
   // 0.4–1.1 dB a las consonantes y, justo en los clips con más ruido de fondo, casi no lo baja (0.6–1.3 dB entre palabras); afftdn sí

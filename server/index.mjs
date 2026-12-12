@@ -25,6 +25,7 @@ import sharp from 'sharp';
 import { cleanNombre } from '../src/negocio.mjs'; // solo texto: no carga el motor
 import { crearGuardador, crearCuota } from './almacen.mjs';
 import { registrarTrabajo, registrarEvento, registroActivo } from './registro.mjs';
+import { repararVideos } from './reparar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_DIR = path.join(ROOT, 'web');
@@ -964,6 +965,7 @@ async function cleanup() {
 }
 
 await cleanup();
+repararVideos(DATA_DIR).then((n) => n && console.log(`[reparar] ${n} video(s) corregidos`), () => {});
 setInterval(cleanup, 30 * 60 * 1000).unref();
 server.requestTimeout = 120000; // una subida que no termina en 2 min se corta
 server.listen(PORT, () => {
