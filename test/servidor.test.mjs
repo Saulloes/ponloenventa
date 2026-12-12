@@ -75,7 +75,7 @@ test('dueño: al crear recibe su llave; el video aprobado se sirve por GET y HEA
   assert.ok(token && token.length >= 24, 'la creación devuelve la llave del dueño');
   const j = await terminar(A, id);
   assert.equal(j.status, 'listo');
-  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=1`); // contrato que usa la web
+  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=1&r=2`); // contrato que usa la web
   assert.ok(j.resultado.video.poster && j.resultado.publicacion.titulo && j.resultado.bitacora.length && j.resultado.decisiones.length && j.resultado.sugerencias.length);
   const g = await fetch(A.url + j.resultado.video.url);
   assert.equal(g.status, 200);
@@ -148,7 +148,7 @@ test('revisión en proceso: mientras se rehace no se sirve ningún video; al ter
     for (const m of ['GET', 'HEAD']) assert.equal((await archivo(A, id, f, m)).status, 404, `${m} ${f} durante la revisión`);
   const j = await terminar(A, id);
   assert.equal(j.status, 'listo');
-  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=2`);
+  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=2&r=2`);
   assert.equal((await archivo(A, id, 'video.mp4?v=2')).status, 200);
   assert.equal((await archivo(A, id, 'video.mp4?v=1')).status, 404, 'la versión anterior ya no se sirve');
 });
@@ -203,7 +203,7 @@ test('un cambio que falla (error, error público o no entregable) conserva la ve
   assert.equal((await cambio(A, id, { texto: 'hazlo más corto', token })).status, 202);
   const j = await terminar(A, id);
   assert.equal(j.status, 'listo'); assert.equal(j.resultado.cambio_fallido, undefined);
-  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=${j.version}`); assert.equal(j.version, 6);
+  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=${j.version}&r=2`); assert.equal(j.version, 6);
   assert.equal((await fetch(A.url + j.resultado.video.url)).status, 200);
   assert.equal((await archivo(A, id, 'video.mp4?v=1')).status, 404);
   // Los intentos fallidos sí contaron: el tope de cambios por video (5) no se salta.

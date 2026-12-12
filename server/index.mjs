@@ -417,7 +417,7 @@ async function publicarPieza(job, vista, workDir, clave, rel, paso) {
 const conVoz = (r) => r.template === 'ugc' || r.template === 'presentador';
 const tipDeMusica = (s) => /^Ponle música/i.test(String(s.tip || ''));
 function publicResult(job, r) {
-  const v = `?v=${job.version}`;
+  const v = `?v=${job.version}&r=2`; // r=2: tras la reparación del 12-dic, para que el navegador no use la copia vieja que guardó
   const base = `/files/${job.id}`;
   const entregable = r.entregable !== false;
   const out = {
