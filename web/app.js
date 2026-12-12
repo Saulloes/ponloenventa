@@ -761,7 +761,7 @@
       const caduco = v.estado === 'caduco';
       const li = el('li', 'video-item' + (caduco ? ' caduco' : '')), abrir = el('button', 'video-abrir'), mini = el('span', 'video-mini'), txt = el('span', 'video-txt');
       abrir.type = 'button';
-      if (!caduco && v.estado === 'listo' && /^\/files\/[a-f0-9]{24}\/video\.jpg(\?v=\d+)?$/.test(String(v.poster || ''))) {
+      if (!caduco && v.estado === 'listo' && /^\/files\/[a-f0-9]{24}\/video\.jpg(\?v=\d+(&r=\d+)?)?$/.test(String(v.poster || ''))) {
         const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.src = v.poster;
         img.addEventListener('error', () => show(img, false));
         mini.appendChild(img);
