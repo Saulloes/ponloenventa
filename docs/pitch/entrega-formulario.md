@@ -40,11 +40,11 @@ Producto: Gemini (Vertex) analiza, dirige y escribe el guion; un modelo de image
 
 Dos niveles. En el producto, un equipo hace el anuncio y tres revisores lo frenan si dice algo que el vendedor no dijo o si la grabación no coincide con el guion. Para construirlo, Claude Code coordinó seis subagentes: juez con la rúbrica, juez del lote, usuaria simulada, pipeline de video, pitch y revisor antes de cada push. Registro: docs/proceso-ia.md.
 
-## 4. Qué lo hace distinto (367/400)
+## 4. Qué lo hace distinto (373/400)
 
 **Final**
 
-La verificación es parte del producto, no del prompt. Reglas sin modelo: ninguna cifra sale si el vendedor no la dijo (npm test: 159 de 159). Revisores con modelo para compromisos y para la grabación; si fallan, se repite o no se entrega. El artículo no pasa por el modelo de video: probamos que el personaje lo sostuviera y 0 de 9 pasaron fidelidad. Va la foto real.
+La verificación es parte del producto, no del prompt. Reglas sin modelo: una cifra que el vendedor no dijo bloquea la entrega (npm test: 159 de 159). Revisores con modelo para compromisos y para la grabación; si fallan, se repite o no se entrega. El artículo no pasa por el modelo de video: probamos que el personaje lo sostuviera y 0 de 9 pasaron fidelidad. Va la foto real.
 
 ## 5. Qué falta (372/400)
 

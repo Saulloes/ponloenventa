@@ -22,7 +22,7 @@ En tu computadora, sin llave ni llamadas a modelos: ver «Probar» más abajo (`
 
 ## Los agentes y cómo se pasan el trabajo
 
-No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo. La pantalla de espera muestra al equipo en vivo: el guion, la cara del personaje, los veredictos de los revisores y sus rechazos. Cada agente deja además una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
+No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo. La pantalla de espera muestra al equipo en vivo: el guion, la cara del personaje, y los veredictos de los revisores. Cuando un revisor rechaza un plan o una toma, el equipo lo rehace por dentro; el intento descartado no se le muestra al cliente. Cada agente deja además una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
 
 ```mermaid
 flowchart LR
@@ -110,7 +110,7 @@ Estas decisiones se evalúan con el lote (`npm run eval -- --tag nombre`, cuesta
 ### 2. Verificaciones deterministas (sin modelo; son las que cubre `npm test`)
 | Regla | Dónde | Prueba |
 |---|---|---|
-| Ninguna cifra sale si el vendedor no la dijo; marca/modelo vistos pero no dichos no se publican; respuesta de modelo que no cumple el schema no se usa | `src/agent.mjs`, `src/llm.mjs` | `test/hechos.test.mjs`, `test/llm.test.mjs` |
+| Una cifra que el vendedor no dijo bloquea la entrega (regla sin modelo, sobre dígitos y números escritos); marca/modelo vistos pero no dichos no se publican; respuesta de modelo que no cumple el schema no se usa | `src/agent.mjs`, `src/llm.mjs` | `test/hechos.test.mjs`, `test/llm.test.mjs` |
 | Solo se sirve la versión aprobada vigente; «Cambiar algo» rechaza una llave de dueño equivocada (obligatoria solo con `PEV_OWNER_TOKEN=required`); las respuestas no llevan diagnósticos | `server/index.mjs` | `test/servidor.test.mjs` |
 | Tiempo máximo: el trabajo se cancela (peticiones, esperas, FFmpeg), no suelta su cupo mientras siga vivo y no escribe sobre uno nuevo; cada intento trabaja en su carpeta y se publica al terminar | `src/cancel.mjs`, `server/index.mjs` | `test/cancelacion.test.mjs`, `test/fiabilidad.test.mjs` |
 | Veo: un inicio con respuesta ambigua no se repite; una operación aceptada que se cancela aquí se anota como «puede seguir cobrándose» | `src/veo.mjs`, `src/vertex.mjs` | `test/cancelacion.test.mjs` |
