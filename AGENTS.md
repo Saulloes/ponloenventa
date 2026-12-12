@@ -17,6 +17,7 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - Para la entrega del Deskathon manda lo que ya funciona de punta a punta; lo demás es ruta.
 
 ## Reglas del proyecto
+- Desde el 12-dic-2026 a las 14:25 el repo es PRIVADO y terminó la autorización de commits y push del evento: ahora solo cuando Saúl lo pida. Lo de abajo sobre repo público describe cómo se trabajó durante el concurso y sigue valiendo si vuelve a abrirse.
 - Repo PÚBLICO del concurso: solo código escrito durante el evento (10–12 dic 2026)
   y material de prueba autorizado o ficticio. Nada de otros proyectos ni datos de clientes.
 - Commits y push: Saúl autorizó (10-dic-2026) commits frecuentes y push a `main` durante todo el

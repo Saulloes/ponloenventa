@@ -192,5 +192,5 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 ## Cierre del evento (12-dic, 14:30)
 - Producción CERRADA con código de acceso otra vez (`requiere_codigo: true`; pedir un video sin código da 401). Tope de 40 videos al día sigue activo. Uso del 12-dic: 6 de 40.
 - Repo en PRIVADO desde las 14:25. Antes de eso lo clonaron 78 usuarios (140 clones, 10 y 11-dic).
-- Arreglo de la portada en Safari (ancho fijo de las tarjetas de video en `web/app.css`, caché `pev-v15`): desplegado a las 12:0x, SIN commit (la autorización de commits del evento terminó a las 12:00). Falta que Saúl confirme en Safari y diga si se sube.
+- Arreglo de la portada en Safari (ancho fijo de las tarjetas de video en `web/app.css`, caché `pev-v15`): desplegado poco después de las 12:00 y subido al repo a las 14:45 por indicación de Saúl (la autorización general de commits del evento terminó a las 12:00). Falta que Saúl confirme en Safari.
 - Pendiente cuando Saúl retome: editar la descripción del video de YouTube (enlaza al repo, que ya no abre; la tarjeta final también lo muestra y no se puede editar), aviso de privacidad completo, y revisar si los paneles de Deska en revisión siguen sirviendo con el sitio cerrado.
