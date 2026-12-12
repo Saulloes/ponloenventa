@@ -239,7 +239,8 @@ textarea::placeholder, input[type="text"]::placeholder { color: #6B6B70; opacity
   .hero-accion { max-width: 380px; margin-top: 4px; }
   .ver-ejemplos { display: none; }
   .abanico { --alto: clamp(230px, calc(100vh - 540px), 420px); justify-content: center; overflow: visible; gap: 0; padding-block: 8px 44px; }
-  .tarjeta { width: auto; height: var(--alto); margin-inline: -6px; box-shadow: 0 14px 30px -18px rgba(0, 0, 0, .4); transition: transform .25s ease; }
+  /* Ancho explícito: con width:auto Safari mide la tarjeta por el ancho propio del video y la columna de los videos aplasta el texto. */
+  .tarjeta { width: calc(var(--alto) * 9 / 16); height: var(--alto); margin-inline: -6px; box-shadow: 0 14px 30px -18px rgba(0, 0, 0, .4); transition: transform .25s ease; }
   .tarjeta:nth-child(1) { transform: rotate(-6deg) translateY(22px); }
   .tarjeta:nth-child(2) { transform: rotate(-3deg) translateY(6px); }
   .tarjeta:nth-child(3) { z-index: 2; }

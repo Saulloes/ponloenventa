@@ -188,3 +188,9 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Último score del juez: 85/110 (estimado), con mejoras solo de texto.
 - Después del anuncio de ganadores (12-dic 14:00), cuando Saúl lo diga: volver a poner `PEV_ACCESS_CODE`, repo a privado (el video muestra la dirección del repo).
 - Analítica (decisión de Saúl, 12-dic 05:10): Google Analytics en el sitio público (`web/analitica.js`, propiedad «Ponlo en venta»), sin señales publicitarias. Comprobado en producción: la página manda `page_view` y Google responde 204. La nota de datos avisa de las visitas y las cookies; falta un aviso de privacidad completo.
+
+## Cierre del evento (12-dic, 14:30)
+- Producción CERRADA con código de acceso otra vez (`requiere_codigo: true`; pedir un video sin código da 401). Tope de 40 videos al día sigue activo. Uso del 12-dic: 6 de 40.
+- Repo en PRIVADO desde las 14:25. Antes de eso lo clonaron 78 usuarios (140 clones, 10 y 11-dic).
+- Arreglo de la portada en Safari (ancho fijo de las tarjetas de video en `web/app.css`, caché `pev-v15`): desplegado a las 12:0x, SIN commit (la autorización de commits del evento terminó a las 12:00). Falta que Saúl confirme en Safari y diga si se sube.
+- Pendiente cuando Saúl retome: editar la descripción del video de YouTube (enlaza al repo, que ya no abre; la tarjeta final también lo muestra y no se puede editar), aviso de privacidad completo, y revisar si los paneles de Deska en revisión siguen sirviendo con el sitio cerrado.
