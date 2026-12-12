@@ -2,151 +2,445 @@
   "schema": 1,
   "id": "ponlo-en-venta-acciones",
   "name": "Ponlo en venta: acciones",
-  "version": "0.1.0",
-  "description": "Acciones locales para tus agentes: revisar las cifras de un anuncio, dar la estructura de un video corto y guardar encargos.",
+  "version": "0.2.0",
+  "description": "Tu agente prepara el encargo de tu anuncio con el método de Ponlo en venta y lo guarda aquí, listo para copiarlo al panel que hace el video.",
   "author": "Saúl López",
   "icon": "icon.svg",
   "color": "#2f7d6b",
   "category": "productivity",
-  "permissions": ["agent", "clipboard-write"],
+  "permissions": [
+    "agent",
+    "clipboard-write"
+  ],
   "sdk": 4,
   "contributes": {
-    "panel": { "entry": "index.html", "scope": "global", "size": { "width": 440, "height": 620 } }
+    "panel": {
+      "entry": "index.html",
+      "scope": "global",
+      "size": {
+        "width": 440,
+        "height": 620
+      }
+    }
   },
   "agent": {
     "actions": [
       {
-        "name": "verificar_anuncio",
-        "description": "Compara las cifras de un anuncio con los hechos que confirmó el vendedor y devuelve las cifras del texto que no aparecen en esos hechos, con un veredicto. No usa internet ni guarda nada.",
+        "name": "plan_de_anuncio",
+        "description": "Devuelve el método de Ponlo en venta para un anuncio en video de unos 10 segundos: sus partes (gancho, lo que lo hace especial, llamada a la acción, cierre), los montajes, qué datos pedir al vendedor, las reglas de honestidad y cómo escribir el encargo. Es una guía fija; no genera el video.",
         "kind": "read",
         "input": {
           "type": "object",
           "properties": {
-            "hechos": { "type": "array", "maxItems": 40, "items": { "type": "string", "maxLength": 300 } },
-            "texto": { "type": "string", "maxLength": 4000 }
+            "tipo": {
+              "type": "string",
+              "maxLength": 8,
+              "enum": [
+                "producto",
+                "servicio"
+              ]
+            },
+            "tiene_foto": {
+              "type": "boolean"
+            },
+            "tiene_precio": {
+              "type": "boolean"
+            },
+            "tono": {
+              "type": "string",
+              "maxLength": 9,
+              "enum": [
+                "cercano",
+                "elegante",
+                "divertido",
+                "directo",
+                "temporada"
+              ]
+            }
           },
-          "required": ["hechos", "texto"]
+          "required": [
+            "tipo",
+            "tiene_foto",
+            "tiene_precio"
+          ]
         },
         "output": {
           "type": "object",
           "properties": {
-            "veredicto": { "type": "string", "maxLength": 9, "enum": ["aprobado", "rechazado"] },
-            "resumen": { "type": "string", "maxLength": 200 },
-            "cifras_revisadas": { "type": "integer", "minimum": 0, "maximum": 4000 },
+            "nombre": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "formato": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "partes": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "orden": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4
+                  },
+                  "parte": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "segundos": {
+                    "type": "string",
+                    "maxLength": 10
+                  },
+                  "que_se_ve": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "que_se_dice": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "ejemplo": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "orden",
+                  "parte",
+                  "segundos",
+                  "que_se_ve",
+                  "que_se_dice",
+                  "ejemplo"
+                ]
+              }
+            },
+            "montajes": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "nombre": {
+                    "type": "string",
+                    "maxLength": 10
+                  },
+                  "como_se_ve": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "nombre",
+                  "como_se_ve"
+                ]
+              }
+            },
+            "montaje_nota": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "datos_a_pedir": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "reglas": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "encargo": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "tono": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "despues": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "origen": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "nombre",
+            "formato",
+            "partes",
+            "montajes",
+            "montaje_nota",
+            "datos_a_pedir",
+            "reglas",
+            "encargo",
+            "tono",
+            "despues",
+            "origen"
+          ]
+        }
+      },
+      {
+        "name": "verificar_anuncio",
+        "description": "Compara las cifras de un anuncio o de un encargo con los hechos que dijo el vendedor y devuelve las cifras del texto que no aparecen en esos hechos, con un veredicto. No usa internet ni guarda nada.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "hechos": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "texto": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          "required": [
+            "hechos",
+            "texto"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "veredicto": {
+              "type": "string",
+              "maxLength": 9,
+              "enum": [
+                "aprobado",
+                "rechazado"
+              ]
+            },
+            "resumen": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "cifras_revisadas": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            },
             "cifras_sin_respaldo": {
               "type": "array",
               "maxItems": 100,
               "items": {
                 "type": "object",
                 "properties": {
-                  "cifra": { "type": "string", "maxLength": 40 },
-                  "frase": { "type": "string", "maxLength": 160 }
+                  "cifra": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "frase": {
+                    "type": "string",
+                    "maxLength": 160
+                  }
                 },
-                "required": ["cifra", "frase"]
+                "required": [
+                  "cifra",
+                  "frase"
+                ]
               }
             }
           },
-          "required": ["veredicto", "resumen", "cifras_revisadas", "cifras_sin_respaldo"]
-        }
-      },
-      {
-        "name": "plantilla_anuncio",
-        "description": "Devuelve la estructura recomendada de un video-anuncio vertical corto para un producto o un servicio: escenas, duración, qué mostrar y qué decir en cada una y reglas de honestidad. Es una guía fija; no genera el video.",
-        "kind": "read",
-        "input": {
-          "type": "object",
-          "properties": {
-            "tipo": { "type": "string", "maxLength": 8, "enum": ["producto", "servicio"] },
-            "tiene_precio": { "type": "boolean" }
-          },
-          "required": ["tipo", "tiene_precio"]
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "nombre": { "type": "string", "maxLength": 80 },
-            "formato": { "type": "string", "maxLength": 200 },
-            "escenas": {
-              "type": "array",
-              "maxItems": 6,
-              "items": {
-                "type": "object",
-                "properties": {
-                  "orden": { "type": "integer", "minimum": 1, "maximum": 6 },
-                  "momento": { "type": "string", "maxLength": 20 },
-                  "segundos": { "type": "string", "maxLength": 20 },
-                  "que_mostrar": { "type": "string", "maxLength": 300 },
-                  "que_decir": { "type": "string", "maxLength": 300 }
-                },
-                "required": ["orden", "momento", "segundos", "que_mostrar", "que_decir"]
-              }
-            },
-            "reglas_texto": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 300 } },
-            "reglas_honestidad": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 300 } },
-            "origen": { "type": "string", "maxLength": 300 }
-          },
-          "required": ["nombre", "formato", "escenas", "reglas_texto", "reglas_honestidad", "origen"]
+          "required": [
+            "veredicto",
+            "resumen",
+            "cifras_revisadas",
+            "cifras_sin_respaldo"
+          ]
         }
       },
       {
         "name": "guardar_encargo",
-        "description": "Guarda en este panel un encargo de anuncio (el texto del vendedor y sus hechos confirmados) para que la persona lo retome después. Se guarda solo en esta computadora.",
+        "description": "Guarda en este panel un encargo de anuncio (el texto para Ponlo en venta, los hechos que dijo el vendedor y si hay foto) para que la persona lo copie al panel Ponlo en venta, que hace el video. Se guarda solo en esta computadora.",
         "kind": "write",
         "input": {
           "type": "object",
           "properties": {
-            "texto": { "type": "string", "maxLength": 2000 },
-            "hechos": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } }
+            "texto": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "hechos": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "con_foto": {
+              "type": "boolean"
+            }
           },
-          "required": ["texto"]
+          "required": [
+            "texto"
+          ]
         }
       },
       {
         "name": "listar_encargos",
-        "description": "Lista los encargos guardados en este panel: identificador, primeras palabras, cuántos hechos tiene y cuándo se guardó.",
+        "description": "Lista los encargos guardados en este panel: identificador, primeras palabras, cuántos hechos tiene, si es con foto, si sus cifras están en sus hechos y cuándo se guardó.",
         "kind": "read",
-        "input": { "type": "object" },
+        "input": {
+          "type": "object"
+        },
         "output": {
           "type": "object",
           "properties": {
-            "total": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
             "encargos": {
               "type": "array",
               "maxItems": 50,
               "items": {
                 "type": "object",
                 "properties": {
-                  "id": { "type": "string", "maxLength": 12 },
-                  "resumen": { "type": "string", "maxLength": 200 },
-                  "hechos_total": { "type": "integer", "minimum": 0, "maximum": 20 },
-                  "guardado": { "type": "string", "maxLength": 30 }
+                  "id": {
+                    "type": "string",
+                    "maxLength": 12
+                  },
+                  "resumen": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "hechos_total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "foto": {
+                    "type": "string",
+                    "maxLength": 9,
+                    "enum": [
+                      "con_foto",
+                      "sin_foto",
+                      "sin_decir"
+                    ]
+                  },
+                  "cifras": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "enum": [
+                      "verificadas",
+                      "sin_respaldo",
+                      "sin_hechos"
+                    ]
+                  },
+                  "guardado": {
+                    "type": "string",
+                    "maxLength": 30
+                  }
                 },
-                "required": ["id", "resumen", "hechos_total", "guardado"]
+                "required": [
+                  "id",
+                  "resumen",
+                  "hechos_total",
+                  "foto",
+                  "cifras",
+                  "guardado"
+                ]
               }
             }
           },
-          "required": ["total", "encargos"]
+          "required": [
+            "total",
+            "encargos"
+          ]
         }
       },
       {
         "name": "leer_encargo",
-        "description": "Lee un encargo guardado en este panel por su identificador: el texto completo y sus hechos confirmados.",
+        "description": "Lee un encargo guardado en este panel por su identificador: el texto completo, sus hechos, si es con foto y si sus cifras están en sus hechos.",
         "kind": "read",
         "input": {
           "type": "object",
-          "properties": { "id": { "type": "string", "maxLength": 12 } },
-          "required": ["id"]
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 12
+            }
+          },
+          "required": [
+            "id"
+          ]
         },
         "output": {
           "type": "object",
           "properties": {
-            "encontrado": { "type": "boolean" },
-            "id": { "type": "string", "maxLength": 12 },
-            "texto": { "type": "string", "maxLength": 2000 },
-            "hechos": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } },
-            "guardado": { "type": "string", "maxLength": 30 }
+            "encontrado": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 12
+            },
+            "texto": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "hechos": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "foto": {
+              "type": "string",
+              "maxLength": 9,
+              "enum": [
+                "con_foto",
+                "sin_foto",
+                "sin_decir"
+              ]
+            },
+            "cifras": {
+              "type": "string",
+              "maxLength": 12,
+              "enum": [
+                "verificadas",
+                "sin_respaldo",
+                "sin_hechos"
+              ]
+            },
+            "guardado": {
+              "type": "string",
+              "maxLength": 30
+            }
           },
-          "required": ["encontrado", "id", "texto", "hechos", "guardado"]
+          "required": [
+            "encontrado",
+            "id",
+            "texto",
+            "hechos",
+            "foto",
+            "cifras",
+            "guardado"
+          ]
         }
       }
     ]

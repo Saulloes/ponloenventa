@@ -20,6 +20,11 @@
 
     <!-- 1. Encargo -->
     <section id="vista-form" hidden>
+      <div class="eleccion" role="group" aria-label="¿Cómo quieres tu anuncio?">
+        <button type="button" class="boton opcion" id="op-con-foto" aria-pressed="true">Con foto</button>
+        <button type="button" class="boton opcion" id="op-sin-foto" aria-pressed="false">Sin foto</button>
+      </div>
+      <p class="pista" id="eleccion-pista">De tu producto, tu local o tu trabajo. Con buena luz y que se vea completo.</p>
       <div class="zona-foto" id="zona-foto">
         <img id="foto-vista" alt="Foto de lo que vendes" hidden>
         <div id="foto-vacia">
@@ -32,10 +37,10 @@
           <button type="button" class="boton-texto" id="foto-quitar" hidden>Quitar foto</button>
         </div>
       </div>
-      <label class="casilla"><input type="checkbox" id="es-servicio"> Es un servicio (no hay foto)</label>
 
       <label class="etiqueta" for="texto">Tu encargo</label>
       <textarea id="texto" rows="5" maxlength="2000" placeholder="Ej.: Velas de soya hechas a mano, con aroma a canela. 220 pesos cada una."></textarea>
+      <p class="pista">Si tu agente te dejó un encargo en «Ponlo en venta: acciones», cópialo allá y pégalo aquí.</p>
       <div class="chips" id="chips" aria-label="Ayudas para escribir"></div>
 
       <details class="extra">
@@ -45,13 +50,16 @@
       </details>
 
       <p class="error" id="form-error" role="alert" hidden></p>
-      <button type="button" class="boton primario ancho" id="enviar">Hacer mi video</button>
+      <button type="button" class="boton primario ancho" id="enviar">Hacer mi anuncio</button>
+      <p class="pista">Tu video dura unos 10 segundos. Lo que no nos digas, no lo inventamos.</p>
+      <p class="letra-chica" id="nota-datos">Guardamos tu texto y el resultado para mejorar el servicio. Tu foto y tu video se borran en un día.</p>
     </section>
 
     <!-- 2. Progreso -->
     <section id="vista-progreso" hidden>
       <h2 id="progreso-titulo">Ya estamos haciendo tu video</h2>
       <p class="pista">Tarda unos 3 minutos. Puedes dejar este panel abierto y volver después.</p>
+      <h2 id="equipo-titulo">Tu equipo de IA trabajando</h2>
       <ol class="pasos" id="pasos" aria-live="polite"></ol>
       <p class="pista" id="progreso-nota" hidden></p>
       <button type="button" class="boton-texto" id="cancelar">Empezar de nuevo</button>
@@ -88,7 +96,7 @@
         <ul class="lista" id="decisiones"></ul>
       </div>
       <details class="extra" id="bloque-bitacora" hidden>
-        <summary>Cómo lo hizo tu equipo</summary>
+        <summary>Cómo lo hizo tu equipo de IA</summary>
         <ol class="pasos" id="bitacora"></ol>
       </details>
     </section>

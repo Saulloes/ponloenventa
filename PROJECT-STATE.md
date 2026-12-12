@@ -170,3 +170,11 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Pruebas: 141 de 141. Tres usuarios de prueba en modo simulado; sin prueba real del motor después de estos cambios.
 - Pendiente: prueba real en producción de las variantes, video demo, descripción final, juez.
 
+
+## Madrugada del 12-dic (00:10) — manda sobre lo anterior
+- Producción ABIERTA sin código de acceso hasta el anuncio de ganadores (12-dic 14:00), por decisión de Saúl: tope de 40 videos al día,
+  tope por conexión (`PEV_MAX_JOBS_IP`), llave de dueño obligatoria y volumen persistente. Después se vuelve a poner el código y el repo pasa a privado.
+- Web: un solo botón «Hacer mi anuncio» → «Con foto» / «Sin foto»; «Tus videos» en `/videos`; los intentos descartados ya no se muestran al cliente.
+- Texto de publicación por partes (gancho, cuerpo, dato práctico, llamada, hashtags). Prompt de video pide solo voz; falta oír un clip real.
+- Deska: dos paneles v0.2.0 («Ponlo en venta» y «Ponlo en venta: acciones» con `plan_de_anuncio`), «Ready» en Deska Desktop; se envían a revisión.
+- Demo: guion en `docs/pitch/guion-demo.md` (aún menciona el código y la toma del rechazo: corregir antes de grabar). Formulario: `docs/pitch/entrega-formulario.md`.

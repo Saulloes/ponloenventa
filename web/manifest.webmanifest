@@ -1,7 +1,7 @@
 {
   "name": "Ponlo en venta",
   "short_name": "Ponlo en venta",
-  "description": "Sube una foto de lo que vendes, cuéntanos de tu negocio y recibe un anuncio en video con voz, listo para Facebook, Instagram o donde vendas.",
+  "description": "Cuéntanos qué vendes y recibe un video de 10 segundos, con voz, listo para tus redes.",
   "lang": "es-MX",
   "start_url": "/",
   "scope": "/",

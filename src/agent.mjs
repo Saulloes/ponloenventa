@@ -222,11 +222,22 @@ const PLAN_SCHEMA = {
     listing: {
       type: 'object',
       properties: {
-        marketplace_title: { type: 'string', maxLength: 80 },
-        marketplace_description: { type: 'string', maxLength: 700 },
-        whatsapp_message: { type: 'string', maxLength: 400 },
+        marketplace_title: { type: 'string', maxLength: 80, description: 'Título corto: qué es + lo que lo distingue. Sin emojis ni hashtags.' },
+        post: {
+          type: 'object',
+          description: 'Pie de publicación para Facebook/Instagram, por partes. El programa las une con saltos de línea: no pongas saltos de línea ni viñetas dentro de cada parte.',
+          properties: {
+            hook: { type: 'string', maxLength: 90, description: 'Primera línea: una pregunta que se haría el cliente o el beneficio más concreto que sale de lo que dijo el vendedor. Una sola oración.' },
+            body: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', maxLength: 120 }, description: '2 o 3 líneas cortas, una idea por línea, con lo que lo hace especial. Solo hechos del vendedor, reescritos. 1 sola línea si el vendedor casi no dio hechos.' },
+            practical: { type: 'string', maxLength: 140, description: 'Dato práctico en una línea: precio (siempre si lo dio), horario, zona, cómo se pide o entrega. Solo lo que dijo. "" si no dijo ninguno.' },
+            cta: { type: 'string', maxLength: 80, description: 'Llamada a la acción neutra, en plural o impersonal. Sin canal ni compromiso que el vendedor no dijo.' },
+            hashtags: { type: 'array', minItems: 3, maxItems: 5, items: { type: 'string', maxLength: 28 }, description: 'De 3 a 5, sin el signo #, sin espacios ni cifras: tipo de producto o servicio y la ciudad o zona SOLO si el vendedor la dijo.' },
+          },
+          required: ['hook', 'body', 'practical', 'cta', 'hashtags'],
+          additionalProperties: false,
+        },
       },
-      required: ['marketplace_title', 'marketplace_description', 'whatsapp_message'],
+      required: ['marketplace_title', 'post'],
       additionalProperties: false,
     },
     decisions: {
@@ -265,17 +276,28 @@ ESTADO Y CALIDAD (regla dura; un revisor automático rechaza el plan si la rompe
 
 MARCA, MODELO Y ESPECIFICACIONES (regla dura; el mismo revisor rechaza el plan si la rompes):
 - Marca, modelo, línea, material, talla, medida, capacidad, año, idioma, compatibilidad o cualquier otro dato específico solo se escribe si el VENDEDOR lo dijo con sus palabras. Si lo dijo, úsalo tal cual: es de lo que más vende.
-- Si no lo dijo, NO se escribe en ningún lado (rótulos, título, descripción, WhatsApp), aunque se lea en la foto o tú reconozcas el producto. Un detail puede enseñar el logo de cerca con un rótulo genérico («Mira el detalle»), sin nombrarlo.
+- Si no lo dijo, NO se escribe en ningún lado (rótulos, título, publicación, hashtags), aunque se lea en la foto o tú reconozcas el producto. Un detail puede enseñar el logo de cerca con un rótulo genérico («Mira el detalle»), sin nombrarlo.
 - Tampoco lo insinúes («de marca reconocida», «de buena marca», «original»).
 
-VOZ:
-- Los textos suenan a la persona que vende, no a una tienda. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
+VOZ DE LOS RÓTULOS DEL VIDEO:
+- Suenan a quien vende, no a un catálogo. Conserva sus palabras cuando son más cálidas o más claras ("calabacitas y hojitas", "huele bien rico"), corrigiendo solo ortografía.
 - Nada de frases vacías ("¡increíble oportunidad!") ni tono de catálogo ("tengo disponible", "elaborada con").
-- Sin emojis en el video; con moderación en la publicación.
-- Marketplace: título claro (qué es + lo que lo distingue), descripción breve con los hechos, SIEMPRE con el precio si el vendedor lo dio, honesta, que cierre invitando a escribir. WhatsApp: como lo mandaría ella a sus clientas.
+- Sin emojis en el video.
+
+PUBLICACIÓN (listing): es el pie de publicación que el negocio pega junto al video en Facebook o Instagram. NO es una ficha ni un resumen del encargo: si solo repite lo que el vendedor escribió, no sirve. Quien lo lee no conoce el negocio y decide en la primera línea si sigue leyendo. Lo escribes por partes (listing.post) y el programa las une con saltos de línea:
+- marketplace_title: corto y claro (qué es + lo que lo distingue). Sin emojis ni hashtags.
+- post.hook (gancho): UNA oración que detiene a quien va pasando: una pregunta que se haría el cliente («¿Buscas un detalle hecho a mano para regalar?») o el beneficio más concreto que se desprende de lo que dijo el vendedor («Conchas que salen del horno el mismo día»). Sin clickbait, sin mayúsculas sostenidas, sin «¡increíble!», sin promesas ni superlativos («el mejor», «único en la ciudad»). No empieces con «Vendo», «Se vende», «Tenemos» ni con el nombre del negocio.
+- post.body: 2 o 3 líneas cortas, una idea por línea, con lo que lo hace especial. Usa SOLO hechos del vendedor, pero REESCRITOS con oficio: no copies su frase tal cual ni los enlistes como ficha; cuenta el mismo hecho desde quien compra («Se piden un día antes» → «Pídelas un día antes y se hornean para ti»). Reescribir no es agregar: ninguna cifra, cualidad, ingrediente, resultado ni promesa que él no haya dicho; un hecho no se exagera («hechas a mano» no es «de la mejor calidad»). No repitas aquí lo que ya dice el gancho.
+- post.practical: UNA línea con los datos prácticos que SÍ dijo: precio (SIEMPRE que lo haya dado, con $ y la cifra tal cual), horario, zona, cómo se pide, entrega. Lo que no dijo no se menciona ni se insinúa; si no dijo ninguno, "". No repitas aquí un dato que ya pusiste en post.body: cada dato va una sola vez en toda la publicación (el horario o la zona van aquí, no arriba).
+- post.cta: llamada a la acción corta y neutra que no inventa canal ni compromiso: «Escríbenos por mensaje y pide el tuyo.», «Manda mensaje y pregunta por ellas.». WhatsApp, teléfono, «link», «visítanos», envíos, entrega, domicilio, apartado o reservación SOLO si el vendedor los dijo con sus palabras.
+- post.hashtags: de 3 a 5, sin el signo #, cada uno una sola palabra o varias pegadas (VelasHechasAMano). Salen del tipo de producto o servicio y de la ciudad o zona SOLO si el vendedor la dijo; puede ir el nombre del negocio. Sin cifras, sin ciudad, país ni marca que no dijo, sin calificativos de calidad («ElMejorCafé») y sin compromisos («EnvíosGratis»).
+- Voz del negocio, en plural o impersonal, aunque el vendedor haya hablado en singular: «Escríbenos», «Hacemos», «Se hornean cada mañana». NUNCA «Escríbeme», «mándame», «vendo», «hago», «tengo».
+- Emojis: ninguno, uno o dos como MÁXIMO en toda la publicación, y solo si el tono del negocio lo admite (no en servicios profesionales o formales). Nunca en el título ni en los hashtags.
+- Largo: todas las partes juntas (con los hashtags) deben quedar entre 380 y 600 caracteres (nunca menos de 350) cuando el vendedor dio hechos suficientes. Si dio muy pocos («vendo pan»), queda más corta: jamás se rellena con datos, cualidades o suposiciones. Con tan poco, el gancho pregunta por la necesidad sin suponer nada y post.body es UNA línea que dice qué es; nada de «disponible», «para hoy», «recién hecho», «todos los días», «gran variedad», «el de siempre» ni otra forma de afirmar disponibilidad, frescura, surtido o costumbre que él no dijo.
+- Un revisor automático puede borrar una línea completa si afirma algo que el vendedor no dijo: cada línea debe entenderse sola, sin depender de la anterior.
 
 NEGOCIO:
-- Si en HECHOS CONFIRMADOS viene «Nombre del negocio», es un dato que dio el vendedor: escríbelo tal cual (sin cambiarle ni una letra) en la descripción de Marketplace y en el mensaje de WhatsApp, de forma natural («Velas Luna: velas de soya hechas a mano»). El video ya lo muestra por su cuenta: no lo repitas en headline ni en los rótulos.
+- Si en HECHOS CONFIRMADOS viene «Nombre del negocio», es un dato que dio el vendedor: escríbelo tal cual (sin cambiarle ni una letra) UNA vez en la publicación, de forma natural, en post.body o post.practical («En Velas Luna cada vela se hace a mano»). El video ya lo muestra por su cuenta: no lo repitas en headline ni en los rótulos.
 - El nombre no autoriza nada más: ni «tienda», «sucursal», años de experiencia, calidad ni envíos que el vendedor no dijo.
 
 DETALLES TÉCNICOS:
@@ -285,12 +307,93 @@ DETALLES TÉCNICOS:
 Español de México.`;
 
 export async function plan({ analysis, facts, sellerText, ask = askJSON }) {
-  return ask({
+  const r = await ask({
     label: 'plan',
     system: PLAN_SYSTEM,
     schema: PLAN_SCHEMA,
     prompt: `HECHOS CONFIRMADOS POR EL VENDEDOR (única fuente para datos):\n${facts.map((f) => '- ' + f).join('\n')}\n\nLO QUE SE VE EN LA FOTO (solo para decidir encuadre y para descripciones neutras: tipo, color, partes; no son datos de venta salvo que coincidan con los hechos):\n${analysis.visible_details.map((f) => '- ' + f).join('\n')}\n\nLO QUE DIJO EL VENDEDOR, CON SUS PALABRAS (para la voz; no es fuente de datos nuevos):\n"""${sellerText || ''}"""\n\nZONAS DE DETALLE DISPONIBLES:\n${analysis.detail_regions.map((r, i) => `${i}: ${r.label} — ${r.reason}`).join('\n')}\n\nArtículos visibles: ${analysis.items_count_visible}\n\nLO QUE PIDIÓ EL VENDEDOR SOBRE EL ESTILO (tómalo en cuenta; tú decides cómo lograrlo y lo explicas):\n${(analysis.seller_wishes || []).map((f) => '- ' + f).join('\n') || '- (nada)'}\n\nDiseña el video y el texto de la publicación.`,
   });
+  // El pie de publicación llega por partes: aquí se une (sin modelo) en los campos de siempre. Un plan que ya trae la
+  // descripción hecha (planes guardados, pruebas) se deja como está.
+  const l = r?.data?.listing;
+  if (l?.post) {
+    const { post, ...rest } = l;
+    r.data = { ...r.data, listing: { ...rest, marketplace_description: composePost(post, { said: [sellerText, ...facts].join('\n') }), whatsapp_message: '' } }; // ya no hay «versión corta» aparte
+  }
+  return r;
+}
+
+// ---------- 2b. PIE DE PUBLICACIÓN (sin modelo) ----------
+// Formato: gancho ⏎⏎ 2–3 líneas ⏎⏎ dato práctico ⏎ llamada a la acción ⏎⏎ #hashtags
+const foldAll = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const squashAll = (s) => foldAll(s).replace(/[^a-z0-9ñ]+/g, '');
+const EMOJI_RE = /(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\u{FE0F}\u{1F3FB}-\u{1F3FF}]*(?:\u{200D}\p{Extended_Pictographic}[\u{FE0F}\u{1F3FB}-\u{1F3FF}]*)*)/gu;
+export const MAX_EMOJIS = 2, MAX_HASHTAGS = 5;
+const capEmojis = (text, max = MAX_EMOJIS) => { let n = 0; return String(text || '').replace(EMOJI_RE, (m) => (++n <= max ? m : '')).replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, ''); };
+// Voz del negocio: una invitación en singular se pasa a plural («Escríbeme» → «Escríbenos»). Solo imperativo + «me»: no toca nada más.
+const A_PLURAL = /(?<![\p{L}])(escr[ií]be|m[aá]nda|cont[aá]cta|ll[aá]ma|preg[uú]nta|av[ií]sa|p[ií]de|b[uú]sca|m[aá]rca|cot[ií]za)me(?![\p{L}])/giu;
+const aPlural = (s) => String(s || '').replace(A_PLURAL, (_, v) => `${v}nos`);
+// Lugares que un hashtag no puede traer si el vendedor no los dijo (la ciudad no se inventa ni se supone).
+const LUGARES = 'mexico mx cdmx df edomex guadalajara gdl zapopan tlaquepaque tonala monterrey mty sanpedro puebla queretaro qro leon tijuana merida cancun toluca morelia veracruz xalapa oaxaca chihuahua juarez saltillo torreon hermosillo culiacan mazatlan aguascalientes sanluis slp cuernavaca pachuca tuxtla villahermosa campeche chetumal tepic colima durango zacatecas tampico reynosa acapulco celaya irapuato ensenada mexicali lapaz loscabos playadelcarmen vallarta jalisco nuevoleon yucatan sonora sinaloa michoacan guanajuato chiapas tabasco hidalgo morelos guerrero nayarit tlaxcala coahuila tamaulipas quintanaroo bajacalifornia'.split(' ');
+const lugarNoDicho = (tag, said) => { const t = squashAll(tag), d = squashAll(said); return LUGARES.find((l) => (l.length <= 3 ? t.endsWith(l) || t.startsWith(l) && t.length <= l.length + 1 : t.includes(l)) && !d.includes(l === 'mx' ? 'mexico' : l)) || null; };
+// Canal o lugar de contacto que la llamada a la acción no puede dar por hecho.
+const CANALES = /(?<![a-zñ])(whatsapp|whats|wats|telefono|celular|llam[a-zñ]*|marc[a-zñ]*|instagram|facebook|messenger|inbox|dm|link|bio|sitio|pagina|web|sucursal|tienda|local|visit[a-zñ]*|domicilio|envi[a-zñ]*|entreg[a-zñ]*|apart[a-zñ]*)(?![a-zñ])/g;
+export const CTA_NEUTRA = 'Escríbenos por mensaje.';
+const ctaSegura = (cta, said) => { const d = foldAll(said); return [...foldAll(cta).matchAll(CANALES)].some((m) => !d.includes(m[1].slice(0, 5))) ? CTA_NEUTRA : cta; };
+// Hashtags limpios: sin #, espacios ni signos; sin cifras; sin repetidos; sin lugares que el vendedor no dijo; máx. 5.
+export function cleanHashtags(tags = [], { said = null } = {}) {
+  const out = [];
+  for (const raw of tags) for (const piece of String(raw || '').split(/[\s,#]+/)) {
+    const t = piece.replace(/[^\p{L}\p{N}_]/gu, '');
+    if (t.length < 3 || t.length > 28 || /\d/.test(t) || out.some((x) => squashAll(x) === squashAll(t))) continue;
+    if (said != null && lugarNoDicho(t, said)) continue;
+    out.push(t);
+  }
+  return out.slice(0, MAX_HASHTAGS).map((t) => '#' + t);
+}
+const linea = (s) => String(s || '').replace(/\s+/g, ' ').replace(/^[\s•·*–—-]+/, '').trim();
+// Une las partes del pie de publicación. `said`: lo que dijo el vendedor + hechos (para no dejar pasar un canal o una ciudad no dichos).
+export function composePost(post = {}, { said = null } = {}) {
+  const body = (Array.isArray(post.body) ? post.body : [post.body]).map(linea).filter(Boolean).slice(0, 3);
+  const cta = linea(post.cta), tags = cleanHashtags(post.hashtags, { said });
+  const cierre = [linea(post.practical), cta ? (said != null ? ctaSegura(cta, said) : cta) : CTA_NEUTRA].filter(Boolean).join('\n');
+  return capEmojis(aPlural([linea(post.hook), body.join('\n'), cierre].filter(Boolean).join('\n\n'))) + (tags.length ? `\n\n${tags.join(' ')}` : '');
+}
+const esLineaTags = (ln) => /^\s*#[^\s#]/.test(ln) && ln.trim().split(/\s+/).every((w) => w.startsWith('#'));
+// Deja legible la publicación después de que un revisor le quitó algo: sin líneas vacías o de puro signo, sin hashtags rotos,
+// cada línea con mayúscula inicial y punto final donde quedó un inciso suelto. No cambia un texto que ya estaba bien.
+export function polishPost(text) {
+  const src = String(text || '');
+  if (!src.includes('\n') && !src.includes('#')) return src.trim(); // descripción de un solo párrafo (formato anterior): no se toca
+  const out = [];
+  for (const raw of src.split('\n')) {
+    let ln = raw.replace(/[ \t]+/g, ' ').trim();
+    if (!ln) { if (out.length && out.at(-1) !== '') out.push(''); continue; }
+    if (ln.includes('#') && ln.split(/\s+/).every((w) => w.startsWith('#') || !/[\p{L}\p{N}]/u.test(w))) {
+      const tags = cleanHashtags(ln.split(/\s+/));
+      if (tags.length) out.push(tags.join(' '));
+      continue;
+    }
+    ln = ln.replace(/^[\s,;:.·•–—-]+/, '').replace(/\s+([,.;:!?])/g, '$1').replace(/[\s,;:–—-]+$/, '').replace(/\s+(y|e|o|u|pero|con|sin|de|del|en|a|por|para|que)$/i, '');
+    if (!/[\p{L}\p{N}]/u.test(ln)) continue; // quedó solo un signo o un emoji
+    ln = ln.replace(/^([¿¡"«(]*)(\p{Ll})/u, (_, a, b) => a + b.toUpperCase());
+    if (!/[.!?…:]$/.test(ln.replace(EMOJI_RE, '').trim())) ln += '.';
+    out.push(ln);
+  }
+  while (out.length && out.at(-1) === '') out.pop();
+  return capEmojis(out.join('\n'));
+}
+// Añade una línea (el precio que faltaba, el nombre del negocio) sin romper el formato: antes de la llamada a la acción y de los
+// hashtags. En una descripción de un solo párrafo (formato anterior) se añade al final, como siempre.
+export function addPostLine(text, line, { sep = ' ', paragraph = false } = {}) {
+  const t = String(text || '').trim();
+  const pars = t.split(/\n\s*\n/);
+  if (pars.length < 2 || !esLineaTags(pars.at(-1))) return `${t}${t ? sep : ''}${line}`.trim();
+  const tags = pars.pop();
+  if (paragraph || !pars.length) return [...pars, line, tags].join('\n\n');
+  const last = pars.pop().split('\n');
+  last.splice(Math.max(0, last.length - 1), 0, line); // justo antes de la última línea (la llamada a la acción)
+  return [...pars, last.join('\n'), tags].join('\n\n');
 }
 
 // ---------- 3. GUARDIA DE FIDELIDAD ----------
@@ -447,6 +550,8 @@ NO son afirmaciones de este tipo (no las listes): descripciones neutras y genér
 Respaldo: una afirmación está respaldada solo si el vendedor dijo eso mismo o algo que lo implica directamente. No vale exagerar: «casi no la usé» respalda «casi sin uso» pero NO «como nueva» ni «impecable»; «funciona» no respalda «funciona perfecto»; «nuevas, con su etiqueta» sí respalda «nuevas». Un deseo del vendedor sobre el video («quiero que se vea bien cuidada») NO es un hecho y no respalda nada. Que algo se vea bien en la foto tampoco.
 DATOS ESPECÍFICOS (kind = "dato"): lista también cada marca, modelo, línea, material, talla, medida, capacidad, año, idioma, compatibilidad u otra especificación del artículo que aparezca en los textos, una entrada por cada texto donde aparece. Están respaldados SOLO si el vendedor los dijo con sus palabras (o dijo algo que los contiene: «MacBook Air M1» respalda «MacBook», «Air» y «M1»; una variante de escritura de lo mismo también vale). Que la marca se lea en la foto, o que tú reconozcas el producto, NO es respaldo. La lista de hechos anotados tampoco basta si en las palabras del vendedor no está. No son datos específicos: el tipo de objeto («guitarra acústica», «licuadora», «tenis»), el color, las partes y accesorios, el sabor u olor, ni cantidades y precios (esos los revisa otro verificador).
 COMPROMISOS (kind = "compromiso"): lista también todo lo que el anuncio OFRECE o PROMETE en nombre del vendedor: que hace envíos o entregas («hago envíos», «envío gratis», «entrego a domicilio», «entrega inmediata»), dónde entrega o en qué zona está, formas de pago («acepto transferencia», «pago contra entrega»), garantía, devoluciones, apartado, que acepta ofertas o cambios («negociable», «acepto ofertas»), disponibilidad o existencias («disponible hoy», «últimas piezas», «hay más colores») y pedidos o personalización («sobre pedido»). Están respaldados SOLO si el vendedor lo dijo con sus palabras. Que lo vaya a publicar en Facebook, Marketplace o WhatsApp NO implica que haga envíos ni que entregue. Que sea lo normal en ese tipo de venta tampoco.
+También es un compromiso el CANAL o lugar de contacto concreto que el anuncio da por hecho: «por WhatsApp», «llámanos», «visítanos en la tienda», «link en la bio». Respaldado solo si el vendedor lo dijo. Una invitación neutra («escríbenos», «manda mensaje», «pide el tuyo por mensaje») no nombra canal: no se lista.
+HASHTAGS: los hashtags de la publicación (#VelasArtesanales #Zapopan) son texto del anuncio y se revisan igual: una ciudad, zona o país, una marca, una calidad o un compromiso dentro de un hashtag necesita el mismo respaldo. Si no lo tiene, lista el hashtag COMPLETO, copiado tal cual con su #. Un hashtag que solo nombra el tipo de producto o servicio, o el nombre del negocio que dio el vendedor, no se lista.
 Copia cada frase letra por letra del texto donde aparece. Ante la duda sobre si el vendedor lo dijo, supported = false.`;
 
 // Textos que ve el comprador, con un identificador estable para cada uno.
@@ -506,6 +611,14 @@ function cutSentence(text, phrase) {
   }).filter(Boolean).join(' ');
   return String(text).split('\n').map(line).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+// Hashtags que traen la frase (pegada y sin acentos: «envíos gratis» está en #EnviosGratis): se quita el hashtag entero.
+function cutTags(text, phrase) {
+  const q = squashAll(phrase);
+  if (q.length < 3 || !String(text || '').includes('#')) return null;
+  let hit = false;
+  const out = String(text).split('\n').map((ln) => (!esLineaTags(ln) ? ln : ln.split(/\s+/).filter((w) => { const bad = squashAll(w).includes(q); hit ||= bad; return !bad; }).join(' '))).join('\n');
+  return hit ? out : null;
+}
 export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {}) {
   const plan = JSON.parse(JSON.stringify(planData));
   const removed = [], left = [];
@@ -526,6 +639,7 @@ export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {
       if (keep.some((b, i) => b !== s.bullets[i])) { s.bullets = keep.filter((b) => b != null); hit = true; }
     }
     for (const k of ['marketplace_title', 'marketplace_description', 'whatsapp_message']) {
+      if (k === 'marketplace_description') { const t = cutTags(plan.listing[k], phrase); if (t != null) { plan.listing[k] = t; hit = true; } }
       const v = !findFolded(plan.listing[k], phrase) ? null : datos.has(phrase) && hasTerm(plan.listing[k], phrase) ? cutTerm(plan.listing[k], phrase)
         : k === 'marketplace_title' ? cutPhrase(plan.listing[k], phrase) : cutSentence(plan.listing[k], phrase);
       if (v != null) { plan.listing[k] = v; hit = true; }
@@ -535,5 +649,6 @@ export function stripClaims(planData, unsupported, { fallbackHeadline = '' } = {
   // Una escena de datos sin viñetas no dice nada: se quita (siempre quedan hero y cierre).
   plan.scenes = plan.scenes.filter((s) => s.type !== 'facts' || (s.bullets || []).some((b) => b.trim()));
   if (!plan.listing.marketplace_title.trim()) plan.listing.marketplace_title = (plan.headline || fallbackHeadline).slice(0, 80);
+  if (plan.listing.marketplace_description !== planData.listing.marketplace_description) plan.listing.marketplace_description = polishPost(plan.listing.marketplace_description); // que lo recortado se siga leyendo bien
   return { plan, removed, left };
 }

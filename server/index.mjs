@@ -573,7 +573,7 @@ async function ensureExtras(dir, r) {
   if (!(await exists(path.join(dir, 'video.jpg'))) && r.video?.poster && (await exists(r.video.poster))) await copyFile(r.video.poster, path.join(dir, 'video.jpg')).catch(() => {});
   if (!(await exists(path.join(dir, 'publicacion.txt'))) && r.publicacion?.titulo) {
     const tips = (r.sugerencias || []).map((t) => `• ${t.tip}. ${t.why}`).join('\n');
-    await writeFile(path.join(dir, 'publicacion.txt'), `${r.publicacion.titulo}\n\n${r.publicacion.descripcion}\n\n— Versión corta —\n${r.publicacion.whatsapp}\n${tips ? `\n— Para que rinda más —\n${tips}\n` : ''}`);
+    await writeFile(path.join(dir, 'publicacion.txt'), `${r.publicacion.titulo}\n\n${r.publicacion.descripcion}\n${tips ? `\n— Para que rinda más —\n${tips}\n` : ''}`);
   }
 }
 
@@ -696,11 +696,14 @@ function enqueue(job) {
 // ---------- rutas de la API ----------
 // Admisión ANTES de leer el cuerpo (hasta 17 MB) y de normalizar la foto: lo que de todos modos se va a rechazar
 // (código equivocado, fila llena, cuota del día agotada, demasiadas subidas a la vez) no ocupa memoria ni CPU.
+// Sin código de acceso, un tope por conexión evita que una sola persona se acabe el cupo del día (PEV_MAX_JOBS_IP; sin la variable no aplica).
+const porIp = +process.env.PEV_MAX_JOBS_IP > 0 ? tope(+process.env.PEV_MAX_JOBS_IP, 86400000) : null;
 async function createJob(req, res) {
   const cab = req.headers['x-access-code'];
   if (ACCESS_CODE && cab !== undefined) exigirCodigo(req, cab);
   if (queue.length >= 20 || subiendo >= MAX_UPLOADS) throw new HttpError(503, 'Hay mucha gente haciendo videos ahorita. Espera unos minutos y vuelve a intentarlo.');
   if (cuota.agotada()) throw new HttpError(429, SIN_CUOTA);
+  if (porIp && !porIp(ipDe(req))) throw new HttpError(429, 'Ya hiciste varios videos hoy desde esta conexión. Vuelve a intentarlo mañana.');
   subiendo++;
   try { return await admitir(req, res); } finally { subiendo--; }
 }

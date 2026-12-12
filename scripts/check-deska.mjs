@@ -446,21 +446,21 @@ const MUESTRAS = {
     { hechos: [], texto: Array.from({ length: 800 }, (_, i) => `${i + 11}`).join(' ').slice(0, 4000), espera: (r) => r.cifras_sin_respaldo.length === 100 },
     { hechos: Array.from({ length: 40 }, () => largo(300)), texto: `${largo(3990, '😀 ')} 7 😀`, espera: (r) => r.veredicto === 'rechazado' },
   ],
-  plantilla_anuncio: [
-    { tipo: 'producto', tiene_precio: true, espera: (r) => r.escenas.length >= 3 },
-    { tipo: 'producto', tiene_precio: false, espera: (r) => r.reglas_honestidad.some((x) => /No hay precio/.test(x)) },
-    { tipo: 'servicio', tiene_precio: true, espera: (r) => r.escenas.length >= 3 },
-    { tipo: 'servicio', tiene_precio: false, espera: (r) => r.escenas.length >= 3 },
+  plan_de_anuncio: [
+    { tipo: 'producto', tiene_foto: true, tiene_precio: true, espera: (r) => r.partes.length === 4 && r.partes[0].parte === 'gancho' && r.montajes.length === 3 && r.montajes.every((x) => /foto real/.test(x.como_se_ve)) && r.tono === '' },
+    { tipo: 'producto', tiene_foto: true, tiene_precio: false, tono: 'cercano', espera: (r) => r.reglas.some((x) => /No hay precio/.test(x)) && r.tono === 'Quiero un tono cercano.' && r.encargo.some((x) => x.includes(r.tono)) },
+    { tipo: 'servicio', tiene_foto: false, tiene_precio: true, espera: (r) => r.partes.length === 4 && r.montajes.every((x) => !/foto/.test(x.como_se_ve)) && r.datos_a_pedir.some((x) => /Cita o contacto/.test(x)) && !r.datos_a_pedir.some((x) => /^La foto/.test(x)) },
+    { tipo: 'servicio', tiene_foto: true, tiene_precio: false, tono: 'temporada', espera: (r) => r.partes.length === 4 && r.reglas.some((x) => /personaje es ficticio/.test(x)) },
   ],
   guardar_encargo: [
-    { texto: 'Vendo 2 raquetas usadas, $3,500 las dos.', hechos: ['2 raquetas', '$3,500 las dos'], espera: (r) => r.ok === true },
+    { texto: 'Vendo 2 raquetas usadas, $3,500 las dos.', hechos: ['2 raquetas', '$3,500 las dos'], con_foto: true, espera: (r) => r.ok === true },
     { texto: 'Solo texto, sin hechos.', espera: (r) => r.ok === true },
     { texto: '   ', espera: (r) => r.ok === false && r.error === 'invalid' },
   ],
   // Los IDs son al azar (cada guardado tiene el suyo; no salen de un contador): el de «leer» se toma de lo que devolvió «listar».
-  listar_encargos: [{ espera: (r) => { ID_GUARDADO = r.encargos[1]?.id; return r.total === 2 && r.encargos.every((e) => /^e\d{1,10}$/.test(e.id)) && r.encargos[0].id !== r.encargos[1].id && r.encargos[0].resumen.startsWith('Solo texto') } }],
+  listar_encargos: [{ espera: (r) => { ID_GUARDADO = r.encargos[1]?.id; return r.total === 2 && r.encargos.every((e) => /^e\d{1,10}$/.test(e.id)) && r.encargos[0].id !== r.encargos[1].id && r.encargos[0].resumen.startsWith('Solo texto') && r.encargos[0].cifras === 'sin_hechos' && r.encargos[0].foto === 'sin_decir' && r.encargos[1].cifras === 'verificadas' && r.encargos[1].foto === 'con_foto' } }],
   leer_encargo: [
-    { get id() { return ID_GUARDADO }, espera: (r) => r.encontrado === true && r.hechos.length === 2 },
+    { get id() { return ID_GUARDADO }, espera: (r) => r.encontrado === true && r.hechos.length === 2 && r.foto === 'con_foto' && r.cifras === 'verificadas' },
     { id: 'nada', espera: (r) => r.encontrado === false },
   ],
 }
@@ -496,7 +496,7 @@ async function probarAcciones(dir, m, errores, avisos) {
     return r
   }
   // En orden de dependencia: guardar antes de listar y leer.
-  const orden = ['verificar_anuncio', 'plantilla_anuncio', 'guardar_encargo', 'listar_encargos', 'leer_encargo']
+  const orden = ['plan_de_anuncio', 'verificar_anuncio', 'guardar_encargo', 'listar_encargos', 'leer_encargo']
   const acciones = [...m.agent.actions].sort((a, b) => orden.indexOf(a.name) - orden.indexOf(b.name))
   for (const a of acciones) {
     const muestras = MUESTRAS[a.name]
@@ -546,6 +546,24 @@ async function probarAcciones(dir, m, errores, avisos) {
       }
     } catch (err) {
       avisos.push(`No se comparó con checkFacts de src/agent.mjs (${err.message.split('\n')[0]}).`)
+    }
+  }
+
+  // Paridad del plan con el producto real: mismas variantes de montaje, mismos tonos y mismo tope de palabras del guion.
+  // Se leen los archivos como texto (importar el render cargaría sharp y ffmpeg sin necesidad).
+  if (modulo.MONTAJES && modulo.TONOS && modulo.MAX_PALABRAS) {
+    try {
+      const [render, presenter, web] = await Promise.all(['src/ugc-render.mjs', 'src/presenter.mjs', 'web/app.js'].map((f) => readFile(join(RAIZ, f), 'utf8')))
+      const variantes = (/export const VARIANTS = \[([^\]]*)\]/.exec(render)?.[1].match(/[a-z]+/g) || []).join('|')
+      if (variantes !== Object.keys(modulo.MONTAJES).join('|')) errores.push(`plan_de_anuncio: los montajes [${Object.keys(modulo.MONTAJES).join('|')}] no son las variantes del render [${variantes}].`)
+      const palabras = Number(/export const MAX_WORDS = (\d+)/.exec(presenter)?.[1])
+      if (palabras !== modulo.MAX_PALABRAS) errores.push(`plan_de_anuncio: MAX_PALABRAS es ${modulo.MAX_PALABRAS} y el guionista usa ${palabras}.`)
+      for (const [clave, frase] of Object.entries(modulo.TONOS)) {
+        if (!web.includes(`${clave}: [`) || !web.includes(`'${frase}'`)) errores.push(`plan_de_anuncio: el tono «${clave}» («${frase}») no coincide con los tonos de web/app.js.`)
+      }
+      corridas += 1
+    } catch (err) {
+      avisos.push(`No se comparó el plan con src/ y web/ (${err.message.split('\n')[0]}).`)
     }
   }
   return corridas

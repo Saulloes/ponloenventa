@@ -1,4 +1,4 @@
-// Ponlo en venta — encargo guiado en 3 momentos: foto → cuéntame → tu video está listo.
+// Ponlo en venta — encargo guiado: con foto o sin foto → cuéntanos → tu video está listo. «Tus videos» es una página aparte (/videos).
 // Sin frameworks. Habla con el servidor por /api (ver server/index.mjs).
 (() => {
   'use strict';
@@ -52,24 +52,24 @@
   // Olvida el trabajo en pantalla (y su llave suelta); «Tus videos» conserva la suya. Solo cuando de verdad ya no sirve: terminó en error, el servidor dice que no existe, o se empieza otro.
   function olvidarTrabajo() { store.set(LS.job, null); store.set(LS.token, null); mini.poner('', ''); }
 
-  const estado = { foto: null, fotoUrl: null, mini: '', buscando: false, sinFoto: false, jobId: null, version: 0, notas: 0, items: [], miembros: new Map(), timer: null, reloj: null, inicio: 0, resultado: null, servicios: false, wake: null };
+  const estado = { foto: null, fotoUrl: null, fotoEnviada: false, mini: '', buscando: false, sinFoto: false, jobId: null, version: 0, notas: 0, items: [], miembros: new Map(), timer: null, reloj: null, inicio: 0, resultado: null, servicios: false, wake: null };
 
-  // Ejemplos del campo de texto: sale uno al azar cada vez que se abre la pantalla (no se anima). Negocios chicos distintos;
-  // los de servicio, con precios verosímiles o sin precio.
+  // Ejemplos del campo de texto: sale uno al azar cada vez que se abre la pantalla (no se anima). Con foto, productos;
+  // sin foto, productos y servicios mezclados (sin foto no quiere decir servicio). Precios verosímiles o sin precio.
   const EJEMPLOS = {
-    producto: [
+    conFoto: [
       'Pan de masa madre, horneado cada mañana. Hogaza grande, 95 pesos.',
       'Aretes de plata hechos a mano, cada par es único. 350 pesos el par.',
       'Café de Veracruz tostado esta semana. Bolsa de 340 g, en grano o molido.',
       'Macetas de barro pintadas a mano, para interior. Desde 180 pesos.',
       'Salsa macha casera, receta de mi abuela. Frasco de 250 g, 120 pesos.',
     ],
-    servicio: [
+    sinFoto: [
       'Estética a domicilio: corte, tinte y peinado. Corte desde 150 pesos, con cita.',
+      'Galletas decoradas por pedido, para fiestas y regalos. Docena desde 180 pesos.',
       'Clases de guitarra para principiantes, niños y adultos. 200 pesos la hora.',
+      'Jabones artesanales de avena y miel, hechos en casa. 60 pesos cada uno.',
       'Plomería: fugas, instalaciones y drenajes tapados. Atiendo urgencias.',
-      'Clases de inglés en línea, en grupos chicos. La primera clase es de prueba.',
-      'Contadora: declaraciones y facturas para negocios chicos. Atiendo en Zapopan.',
     ],
   };
   // Datos opcionales: cada chip abre un campito. clave → [chip, ejemplo del campo, cómo se escribe en el encargo].
@@ -89,8 +89,8 @@
     temporada: ['De temporada', 'Quiero un tono de temporada.'],
   };
   const CHIPS = {
-    producto: ['precio', 'horario', 'entrega', 'zona'],
-    servicio: ['precio', 'horario', 'zona', 'cita'],
+    conFoto: ['precio', 'horario', 'entrega', 'zona'],
+    sinFoto: ['precio', 'horario', 'entrega', 'zona', 'cita'],
     cambio: [
       ['Precio más grande', 'Que el precio se vea más grande.'], ['Otro fondo', 'Ponle otro fondo.'], ['Más corto', 'Hazlo más corto.'],
     ],
@@ -98,24 +98,56 @@
 
   // ---------- utilidades ----------
   const show = (el, on = true) => { el.hidden = !on; };
-  const VISTAS = ['v-codigo', 'v-foto', 'v-texto', 'v-trabajando', 'v-error', 'v-resultado', 'v-no'];
+  const VISTAS = ['v-codigo', 'v-foto', 'v-videos', 'v-texto', 'v-trabajando', 'v-error', 'v-resultado', 'v-no'];
   // Botón «atrás» del navegador: cada pantalla nueva deja una entrada en el historial y «atrás» regresa un paso dentro de la
   // página (de «Cuéntanos» a la portada sin perder la foto en memoria; de la espera o el resultado, a la portada).
+  // «Tus videos» tiene su propia dirección (/videos); todo lo demás vive en «/».
   let vistaActual = null, pasoHist = 0;
   try { pasoHist = history.state?.n || 0; } catch { /* sin historial */ } // tras recargar, la cuenta sigue donde iba
+  const enVideos = () => { try { return location.pathname === '/videos'; } catch { return false; } };
+  // «Seguir con lo que ya elegiste»: solo con una foto elegida en esta sesión que aún no se mandó, o con texto escrito.
+  // El nombre y el logo recordados del negocio no cuentan.
+  const hayPendiente = () => !!(estado.foto && !estado.fotoEnviada) || !!String($('in-texto').value || '').trim();
+  function pintarBarra() {
+    const id = vistaActual, hay = videos.leer().length > 0;
+    show($('btn-videos'), hay && id !== 'v-videos' && id !== 'v-codigo');
+    show($('btn-nuevo'), !!id && !['v-codigo', 'v-foto', 'v-videos'].includes(id));
+    show($('btn-hacer-barra'), id === 'v-foto' || id === 'v-videos');
+  }
   function vista(id, { foco = true, historial = true } = {}) {
-    if (historial && vistaActual && id !== vistaActual && typeof history.pushState === 'function') { try { history.pushState({ n: ++pasoHist, v: id }, ''); } catch { /* sin historial */ } }
+    if (historial && vistaActual && id !== vistaActual && typeof history.pushState === 'function') { try { history.pushState({ n: ++pasoHist, v: id }, '', id === 'v-videos' ? '/videos' : '/'); } catch { /* sin historial */ } }
     vistaActual = id;
-    show($('btn-seguir-foto'), id === 'v-foto' && !!(estado.foto || (estado.sinFoto && estado.servicios)));
+    cerrarEleccion();
+    show($('btn-seguir-foto'), id === 'v-foto' && hayPendiente());
     for (const v of VISTAS) show($(v), v === id);
-    show($('btn-nuevo'), !['v-codigo', 'v-foto'].includes(id));
+    pintarBarra();
     document.body.classList.toggle('avanzado', ['v-trabajando', 'v-error', 'v-resultado', 'v-no'].includes(id));
     if (foco) {
       const h = $(id).querySelector('h1');
       if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
-      const top = ($('r-foto').hidden || id === 'v-foto' ? $(id) : (id === 'v-texto' ? $('r-foto') : $(id)));
+      const top = ($('r-foto').hidden || id === 'v-foto' || id === 'v-videos' ? $(id) : (id === 'v-texto' ? $('r-foto') : $(id)));
       requestAnimationFrame(() => window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 76), behavior: 'smooth' }));
     }
+  }
+  // Elección «con foto / sin foto»: una hoja sobre la pantalla en la que esté. `msg`: aviso dentro de la hoja.
+  function abrirEleccion(msg = '') {
+    aviso('e-foto', typeof msg === 'string' ? msg : '');
+    show($('op-sin-foto'), estado.servicios);
+    show($('hoja'));
+    for (const e of document.querySelectorAll('.barra, main, .pie')) e.inert = true;
+    $('op-con-foto').focus();
+  }
+  function cerrarEleccion() {
+    if ($('hoja').hidden) return;
+    show($('hoja'), false);
+    for (const e of document.querySelectorAll('.barra, main, .pie')) e.inert = false;
+  }
+  function sinFoto() {
+    estado.foto = null; estado.sinFoto = true;
+    show($('mini-foto'), false); show($('txt-sin-foto'));
+    $('btn-cambiar-foto').textContent = 'Poner foto';
+    cerrarEleccion();
+    pasoTexto();
   }
   function aviso(id, msg) { const el = $(id); el.textContent = msg || ''; show(el, !!msg); }
   let tostadaT;
@@ -184,7 +216,7 @@
     if (typeof v.tono === 'string' && Object.hasOwn(TONOS, v.tono)) extras.tono = v.tono;
   }
   function guardarExtras() { store.set(LS.extras, Object.keys(extras.datos).length || extras.tono ? JSON.stringify(extras) : null); }
-  const clavesDatos = () => CHIPS[estado.sinFoto ? 'servicio' : 'producto'];
+  const clavesDatos = () => CHIPS[estado.sinFoto ? 'sinFoto' : 'conFoto'];
   const mesActual = () => { try { return new Date().toLocaleDateString('es-MX', { month: 'long' }); } catch { return ''; } };
   function componer(mano) {
     const partes = [];
@@ -292,10 +324,11 @@
       return aviso('e-foto', m ? 'La foto es muy chiquita. Toma una más grande, donde se vea completo lo que vendes.' : 'No pudimos abrir esa foto. Prueba con otra, o tómale una captura de pantalla y sube la captura.');
     }
     if (estado.fotoUrl) URL.revokeObjectURL(estado.fotoUrl);
-    estado.foto = blob; estado.sinFoto = false; estado.fotoUrl = url; estado.mini = '';
+    estado.foto = blob; estado.sinFoto = false; estado.fotoEnviada = false; estado.fotoUrl = url; estado.mini = '';
     miniatura(blob).then((u) => { if (estado.foto === blob) estado.mini = u; });
     $('mini-foto').src = estado.fotoUrl; show($('mini-foto')); show($('txt-sin-foto'), false);
     $('btn-cambiar-foto').textContent = 'Cambiar foto';
+    cerrarEleccion();
     pasoTexto();
   }
 
@@ -359,11 +392,9 @@
 
   function pasoTexto({ historial = true } = {}) {
     show($('r-foto')); show($('r-texto'), false); show($('r-cambio'), false);
-    const servicio = estado.sinFoto, lista = EJEMPLOS[servicio ? 'servicio' : 'producto'];
-    $('t-texto').textContent = servicio ? 'Cuéntanos qué servicio ofreces' : 'Cuéntanos qué vendes';
-    $('p-texto').textContent = servicio
-      ? 'Qué servicio das y qué lo hace especial.'
-      : 'Qué es y qué lo hace especial.';
+    const lista = EJEMPLOS[estado.sinFoto ? 'sinFoto' : 'conFoto'];
+    $('t-texto').textContent = estado.sinFoto ? 'Cuéntanos de tu negocio' : 'Cuéntanos qué vendes';
+    $('p-texto').textContent = estado.sinFoto ? 'Qué vendes o qué servicio das, y qué lo hace especial.' : 'Qué es y qué lo hace especial.';
     $('in-texto').placeholder = 'Por ejemplo: ' + lista[Math.floor(Math.random() * lista.length)];
     for (const k of Object.keys(extras.datos)) if (!clavesDatos().includes(k)) delete extras.datos[k]; // un dato que esta pantalla no ofrece no viaja a escondidas
     pintarDatos(); pintarTonos(); contar($('in-texto'), $('c-texto'));
@@ -383,7 +414,7 @@
     const mano = $('in-texto').value.trim();
     if (mano.length < 8) { aviso('e-texto', 'Cuéntanos un poquito más: qué vendes y qué lo hace especial.'); $('in-texto').focus(); return; }
     const texto = componer(mano);
-    if (!estado.foto && !(estado.sinFoto && estado.servicios)) { show($('r-foto'), false); vista('v-foto'); aviso('e-foto', 'Nos falta la foto. Tómala o elígela de tu galería y seguimos; tu texto no se pierde.'); return; }
+    if (!estado.foto && !(estado.sinFoto && estado.servicios)) { abrirEleccion(estado.servicios ? 'Elige cómo quieres tu anuncio. Tu texto no se pierde.' : 'Nos falta la foto. Tómala o elígela de tu galería; tu texto no se pierde.'); return; }
     aviso('e-texto', '');
     const btn = $('btn-enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
     try {
@@ -400,6 +431,7 @@
       llave.guardar(id, token);
       videos.poner(id, { token: token || '', titulo: mano.replace(/\s+/g, ' ').slice(0, 60), fecha: Date.now(), poster: '', estado: 'haciendo', texto: mano, encargo: texto, datos: { ...extras.datos }, tono: extras.tono, sinFoto: !estado.foto });
       mini.poner(id, estado.foto ? estado.mini : '');
+      estado.fotoEnviada = true;
       $('txt-encargo').textContent = texto; show($('r-texto'));
       seguir(id);
     } catch (e) {
@@ -461,7 +493,8 @@
       if (!st.has(p.agente)) st.set(p.agente, { nombre: p.nombre, estado: 'esperando', rechazos: 0 });
       const m = st.get(p.agente);
       if (p.parcial && p.ok) continue; // revisión temprana (solo el recorte de la foto): su trabajo de verdad viene al final
-      if (p.veredicto === 'rechazado') { m.estado = 'rechazo'; m.rechazos++; } else m.estado = 'listo';
+      // Un intento que no pasó la revisión no se le cuenta al cliente: solo ve que ese integrante sigue trabajando.
+      m.estado = p.veredicto === 'rechazado' ? 'trabajando' : 'listo';
     }
     for (const [agente, m] of st) {
       let v = estado.miembros.get(agente);
@@ -532,7 +565,7 @@
   }
 
   function pintarPasos(job) {
-    const notas = job.pasos.filter((p) => p.tipo === 'nota');
+    const notas = job.pasos.filter((p) => p.tipo === 'nota' && p.veredicto !== 'rechazado'); // los intentos descartados se rehacen por dentro, sin mostrarse
     notas.forEach((n, i) => {
       if (!estado.items[i]) { estado.items[i] = crearNota(n); $('lista-pasos').appendChild(estado.items[i].li); }
       completarNota(estado.items[i], n);
@@ -614,8 +647,9 @@
     const p = r.publicacion || {};
     const m = $('txt-market'); m.textContent = '';
     m.appendChild(el('b', '', p.titulo || '')); m.appendChild(document.createTextNode(p.descripcion || ''));
-    $('txt-whats').textContent = p.whatsapp || '';
-    show($('panel-corto'), !!p.whatsapp);
+    // El encargo de este video ya se entregó: su texto deja de ser un borrador pendiente.
+    const hecho = videos.de(estado.jobId);
+    if (hecho && hecho.texto && hecho.texto === String($('in-texto').value || '').trim()) { $('in-texto').value = ''; store.set(LS.borrador, null); }
     // Queda en «Tus videos» de este teléfono (también un video de antes de que existiera la lista).
     if (estado.jobId) videos.poner(estado.jobId, { estado: 'listo', poster: r.video.poster, ...(p.titulo ? { titulo: String(p.titulo).slice(0, 80) } : {}) }, { token: llave.de(estado.jobId) || '', titulo: 'Tu video', fecha: Date.now(), texto: '' });
 
@@ -624,10 +658,6 @@
       const li = el('li');
       li.appendChild(el('span', 'tip', s.tip));
       if (s.why) li.appendChild(el('span', 'why', s.why));
-      if (s.source && /^https:\/\//.test(s.source)) {
-        const a = el('a', '', 'De dónde sale este dato'); a.href = s.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
-        li.appendChild(a);
-      }
       tips.appendChild(li);
     }
     show($('panel-tips'), (r.sugerencias || []).length > 0);
@@ -637,7 +667,7 @@
     for (const d of r.decisiones || []) dec.appendChild(el('li', '', d));
     show($('bloque-decisiones'), (r.decisiones || []).length > 0);
 
-    cerrarCambio(); show($('gracias'), false); show($('btn-mismo-texto'), false);
+    cerrarCambio(); show($('btn-mismo-texto'), false);
     $('in-cambio').value = '';
     pintarChips($('chips-cambio'), CHIPS.cambio, $('in-cambio')); // ningún chip se queda marcado de la vez anterior
     show($('btn-cambiar'));
@@ -672,7 +702,7 @@
       finally { b.disabled = false; }
       return;
     }
-    try { await navigator.share({ files: [compartir.archivo] }); pasosPublicar(['Copia el texto de la publicación y pégalo junto al video.']); }
+    try { await navigator.share({ files: [compartir.archivo] }); }
     catch (e) { if (e?.name !== 'AbortError') tostada('No se pudo compartir desde aquí. Descarga el video y súbelo desde tu galería.'); }
   }
 
@@ -683,12 +713,6 @@
     $('p-no-hacer').textContent = r.que_hacer || (conFoto ? 'Toma otra foto con buena luz y vuelve a intentarlo.' : 'Vuelve a intentarlo en un momento.');
     $('btn-no-reintentar').textContent = conFoto ? 'Intentar con otra foto' : 'Intentar otra vez';
     pintarBitacora($('lista-bitacora-no'), r.bitacora);
-  }
-
-  function pasosPublicar(lista) {
-    const ol = $('gracias-pasos'); ol.textContent = '';
-    for (const t of lista) ol.appendChild(el('li', '', t));
-    show($('gracias'));
   }
 
   async function pedirCambio(ev) {
@@ -725,7 +749,7 @@
     if (estado.foto) return pasoTexto();
     show($('r-foto'), false); $('in-foto').value = '';
     vista('v-foto');
-    aviso('e-foto', 'Tu texto sigue aquí. Elige otra vez la foto.');
+    abrirEleccion('Tu texto sigue aquí. Elige otra vez la foto.');
   }
 
   // ---------- tus videos ----------
@@ -752,14 +776,17 @@
       if (caduco) { const q = el('button', 'enlace', 'Quitar de la lista'); q.type = 'button'; q.addEventListener('click', () => videos.quitar(v.id)); li.appendChild(q); }
       ul.appendChild(li);
     }
-    show($('tus-videos'), lista.length > 0); show($('btn-videos'), lista.length > 0); show($('btn-ver-videos'), lista.length > 0);
+    show($('videos-vacio'), lista.length === 0);
+    $('p-videos').textContent = lista.length ? 'Los guardamos un día. Descarga los que quieras conservar.' : 'Aquí aparecen los videos que hagas.';
+    pintarBarra();
   }
-  // Los que la lista tiene como «Lo estamos haciendo» se preguntan al servidor mientras la portada está a la vista: pueden haber
+  // Los que la lista tiene como «Lo estamos haciendo» se preguntan al servidor mientras la portada o «Tus videos» están a la vista: pueden haber
   // terminado (o fallado) con la página cerrada. El que está en pantalla lo lleva `consultar`.
   let refrescoT;
   async function refrescarHaciendo() {
     clearTimeout(refrescoT);
-    if ($('v-foto').hidden) return;
+    const aLaVista = () => !$('v-foto').hidden || !$('v-videos').hidden;
+    if (!aLaVista()) return;
     let quedan = 0;
     for (const v of videos.leer()) {
       if (v.estado !== 'haciendo' || v.id === estado.jobId) continue;
@@ -770,7 +797,7 @@
         else videos.quitar(v.id); // terminó sin video
       } catch (e) { if (e.status === 404 || e.status === 400) videos.cambiar(v.id, { estado: 'caduco' }); else quedan++; }
     }
-    if (quedan && !$('v-foto').hidden) refrescoT = setTimeout(refrescarHaciendo, 6000);
+    if (quedan && aLaVista()) refrescoT = setTimeout(refrescarHaciendo, 6000);
   }
   // Deja de consultar el trabajo en pantalla sin olvidarlo: sigue su curso en el servidor y en «Tus videos».
   function dejarDeSeguir() {
@@ -778,15 +805,29 @@
     estado.wake?.release?.().catch(() => {}); estado.wake = null;
     estado.jobId = null; estado.resultado = null;
   }
-  function irAVideos() {
+  // Suelta lo que haya en pantalla (sigue su curso en el servidor y queda en «Tus videos») y limpia las respuestas del chat.
+  function soltarPantalla() {
     dejarDeSeguir();
-    olvidarTrabajo(); // lo que estaba en pantalla queda en «Tus videos»; al recargar no se vuelve a abrir solo
+    olvidarTrabajo(); // al recargar no se vuelve a abrir solo
     $('video').pause?.();
     show($('r-foto'), false); show($('r-texto'), false); show($('r-cambio'), false);
-    vista('v-foto', { foco: false });
+    document.title = TITULO;
+  }
+  function irAVideos({ historial = true } = {}) {
+    soltarPantalla();
+    pintarVideos();
+    vista('v-videos', { historial });
     refrescarHaciendo();
-    const b = $('tus-videos');
-    requestAnimationFrame(() => { b.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); });
+  }
+  // La marca de la barra: a la portada desde cualquier pantalla. Solo pregunta si hay un video haciéndose o un texto a medias.
+  function irAInicio() {
+    if (!$('v-trabajando').hidden && !estado.buscando && !window.confirm('¿Volver al inicio? Tu video se sigue haciendo y queda en «Tus videos».')) return;
+    if (!$('v-texto').hidden && $('in-texto').value.trim() && !window.confirm('¿Volver al inicio? Tu texto se queda guardado.')) return;
+    if (!$('v-codigo').hidden) return;
+    soltarPantalla();
+    if ($('v-foto').hidden) vista('v-foto', { foco: false }); else show($('btn-seguir-foto'), hayPendiente());
+    window.scrollTo(0, 0);
+    refrescarHaciendo();
   }
   let abriendo = false;
   async function abrirVideo(id) {
@@ -823,7 +864,11 @@
     dejarDeSeguir();
     olvidarTrabajo();
     $('video').pause?.(); $('video').removeAttribute('src');
-    if (!conservarTexto) { $('in-texto').value = ''; store.set(LS.borrador, null); ponerExtras(null); guardarExtras(); }
+    if (!conservarTexto) {
+      $('in-texto').value = ''; store.set(LS.borrador, null); ponerExtras(null); guardarExtras();
+      if (estado.fotoUrl) URL.revokeObjectURL(estado.fotoUrl);
+      estado.foto = null; estado.fotoUrl = null; estado.sinFoto = false; // empezar otro es empezar de cero: nada «ya elegido»
+    }
     show($('r-foto'), false); show($('r-texto'), false); show($('r-cambio'), false);
     $('in-foto').value = '';
     document.title = TITULO;
@@ -834,12 +879,15 @@
   function alNavegar(e) {
     const n = e.state?.n || 0, atras = n < pasoHist;
     pasoHist = n;
+    if (!$('hoja').hidden) cerrarEleccion();
+    if (!$('v-codigo').hidden) return;
+    if (e.state?.v === 'v-videos' || (!e.state && enVideos())) return irAVideos({ historial: false }); // esa entrada del historial es /videos
     if (!atras) { // «adelante»: solo se puede volver a «Cuéntanos» si la foto sigue en memoria
       if (e.state?.v === 'v-texto' && !$('v-foto').hidden && (estado.foto || (estado.sinFoto && estado.servicios))) { pasoTexto({ historial: false }); }
+      else if (!$('v-videos').hidden) vista('v-foto', { foco: false, historial: false }); // esa entrada ya no es /videos
       return;
     }
     if (!$('v-foto').hidden) return;
-    if (!$('v-codigo').hidden) return;
     if (!$('v-texto').hidden) { show($('r-foto'), false); show($('r-texto'), false); show($('r-cambio'), false); vista('v-foto', { historial: false }); return; }
     // De la espera, el resultado o un aviso: a la portada. El video sigue su curso y queda en «Tus videos».
     dejarDeSeguir(); olvidarTrabajo();
@@ -919,23 +967,23 @@
     ejemplos();
     // Eventos
     $('in-foto').addEventListener('change', (e) => elegirFoto(e.target.files && e.target.files[0]));
-    $('btn-sin-foto').addEventListener('click', () => {
-      estado.foto = null; estado.sinFoto = true;
-      show($('mini-foto'), false); show($('txt-sin-foto'));
-      $('btn-cambiar-foto').textContent = 'Poner foto';
-      pasoTexto();
-    });
-    $('btn-cambiar-foto').addEventListener('click', () => { show($('r-foto'), false); $('in-foto').value = ''; vista('v-foto'); });
+    for (const id of ['btn-hacer', 'btn-hacer-barra', 'btn-hacer-cierre', 'btn-hacer-videos']) $(id).addEventListener('click', () => abrirEleccion());
+    $('op-sin-foto').addEventListener('click', sinFoto);
+    $('btn-cerrar-hoja').addEventListener('click', cerrarEleccion);
+    $('hoja').addEventListener('click', (e) => { if (e.target === $('hoja')) cerrarEleccion(); });
+    $('btn-cambiar-foto').addEventListener('click', () => { $('in-foto').value = ''; abrirEleccion(); });
+    $('marca').addEventListener('click', (e) => { e.preventDefault(); irAInicio(); });
     for (const l of document.querySelectorAll('label[for="in-foto"][tabindex]')) l.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('in-foto').click(); } });
     $('f-texto').addEventListener('submit', enviar);
     $('in-texto').addEventListener('input', () => { store.set(LS.borrador, $('in-texto').value); aviso('e-texto', ''); contar($('in-texto'), $('c-texto')); });
     $('in-cambio').addEventListener('input', () => { aviso('e-cambio', ''); contar($('in-cambio'), $('c-cambio')); });
-    $('btn-seguir-foto').addEventListener('click', () => pasoTexto());
+    $('btn-seguir-foto').addEventListener('click', () => { if (estado.foto || (estado.sinFoto && estado.servicios)) pasoTexto(); else abrirEleccion(); });
     $('btn-compartir').addEventListener('click', compartirVideo);
     window.addEventListener('popstate', alNavegar);
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       callarEjemplos();
+      if (!$('hoja').hidden) return cerrarEleccion();
       if (!$('v-resultado').hidden && !$('f-cambio').hidden) { cerrarCambio(); $('btn-cambiar').focus(); }
     });
     $('in-negocio').addEventListener('change', guardarNegocio);
@@ -954,20 +1002,17 @@
       if (guardado && !$('v-trabajando').hidden && !window.confirm('¿Empezar otro? El que estamos haciendo queda en «Tus videos».')) return;
       empezarDeNuevo();
     });
-    $('btn-otro').addEventListener('click', () => empezarDeNuevo());
     $('btn-reintentar').addEventListener('click', reintentar);
-    $('btn-no-reintentar').addEventListener('click', () => empezarDeNuevo({ conservarTexto: true }));
-    $('btn-descargar').addEventListener('click', () => pasosPublicar(['Sube el video a Facebook, Instagram o donde vendas.', 'Copia el texto y pégalo en la publicación.']));
+    $('btn-no-reintentar').addEventListener('click', () => { const conFoto = estado.conFoto !== false; empezarDeNuevo({ conservarTexto: true }); if (conFoto) abrirEleccion(); });
     $('btn-mismo-texto').addEventListener('click', mismoTexto);
-    $('btn-videos').addEventListener('click', irAVideos);
-    $('btn-ver-videos').addEventListener('click', irAVideos);
-    $('btn-cambiar').addEventListener('click', () => { show($('f-cambio')); $('btn-cambiar').setAttribute('aria-expanded', 'true'); show($('gracias'), false); $('in-cambio').focus(); });
+    $('btn-videos').addEventListener('click', (e) => { e.preventDefault(); irAVideos(); });
+    $('btn-cambiar').addEventListener('click', () => { show($('f-cambio')); $('btn-cambiar').setAttribute('aria-expanded', 'true'); $('in-cambio').focus(); });
     $('f-cambio').addEventListener('submit', pedirCambio);
     pintarChips($('chips-cambio'), CHIPS.cambio, $('in-cambio'));
     document.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-copiar]'); if (!b || !estado.resultado) return;
       const p = estado.resultado.publicacion || {};
-      const texto = b.dataset.copiar === 'market' ? `${p.titulo || ''}\n\n${p.descripcion || ''}`.trim() : (p.whatsapp || '');
+      const texto = `${p.titulo || ''}\n\n${p.descripcion || ''}`.trim();
       const ok = await copiar(texto);
       tostada(ok ? 'Copiado. Ya lo puedes pegar.' : 'No se pudo copiar. Mantén el dedo sobre el texto y elige «Copiar».');
     });
@@ -979,7 +1024,7 @@
         await api('/api/acceso', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo: escrito }) });
         codigo.poner(escrito); aviso('e-codigo', '');
         const seguir = volverATexto && (estado.foto || (estado.sinFoto && estado.servicios)); volverATexto = false;
-        if (seguir) pasoTexto(); else vista('v-foto');
+        if (seguir) pasoTexto(); else if (enVideos()) irAVideos({ historial: false }); else vista('v-foto');
       } catch (err) { aviso('e-codigo', err.message); }
     });
     document.addEventListener('visibilitychange', () => {
@@ -995,9 +1040,15 @@
     let salud = {};
     try { salud = await api('/api/health'); } catch { /* sin red: se muestra la primera pantalla igual */ }
     estado.servicios = !!salud.servicios;
-    show($('btn-sin-foto'), estado.servicios);
+    show($('op-sin-foto'), estado.servicios);
     show($('sello-simulado'), !!salud.simulado);
 
+    // En /videos se abre la lista (lo que estuviera en camino sigue ahí, en la lista).
+    if (enVideos()) {
+      revisarViejos();
+      if (salud.requiere_codigo && !codigo.leer()) return pedirCodigo();
+      return irAVideos({ historial: false });
+    }
     // ¿Había un video en camino o ya terminado? Se retoma.
     let previo = store.get(LS.job);
     if (previo && !ES_ID.test(previo)) { olvidarTrabajo(); previo = null; } // un dato roto no deja la página consultando para siempre
@@ -1059,7 +1110,7 @@
       fetch('/api/evento', { method: 'POST', headers: { 'content-type': 'application/json' }, body: cuerpo, keepalive: true }).catch(() => {});
     } catch { /* nunca estorba */ }
   };
-  const POR_BOTON = { 'btn-enviar': 'envio', 'btn-descargar': 'descarga', 'btn-compartir': 'compartir', 'btn-copiar': 'copia', 'btn-cambiar': 'cambio', 'btn-videos': 'tus_videos', 'btn-ver-videos': 'tus_videos' };
+  const POR_BOTON = { 'btn-enviar': 'envio', 'btn-descargar': 'descarga', 'btn-compartir': 'compartir', 'btn-copiar': 'copia', 'btn-cambiar': 'cambio', 'btn-videos': 'tus_videos' };
   document.addEventListener('click', (e) => {
     const b = e.target && e.target.closest ? e.target.closest('button, a') : null;
     if (!b) return;

@@ -57,106 +57,120 @@ export function verificarAnuncio({ hechos = [], texto = '' }) {
   }
 }
 
-/* ---------- plantilla_anuncio ---------- */
-// Tomada de PLAN_SYSTEM (src/agent.mjs) y de «Qué proponemos» en docs/investigacion-anuncios.md.
-// No trae cifras de rendimiento: la investigación no encontró datos sólidos por formato.
-export function plantillaAnuncio({ tipo, tiene_precio: conPrecio }) {
-  const reglasTexto = [
-    'Se ve sin sonido la mayoría de las veces: todo debe entenderse leyendo.',
-    'Texto mínimo y grande: de 5 a 7 palabras por pantalla.',
-    'Escenas de 1.8 a 3.2 segundos; no repetir el mismo movimiento de cámara en escenas seguidas.',
-    'Suena a la persona que vende, no a una tienda: conserva sus palabras y corrige solo la ortografía.',
-    'Sin frases vacías ni tono de catálogo. Sin emojis en el video; con moderación en la publicación.',
-    conPrecio
-      ? 'En la publicación el precio aparece siempre, tal como lo dio el vendedor, y el texto cierra invitando a escribir.'
-      : 'La publicación cierra invitando a escribir; el precio se sugiere al vendedor como mejora, no se inventa.',
-  ]
-  const reglasHonestidad = [
-    'Solo hechos confirmados por el vendedor: toda cifra del video y de la publicación debe aparecer en lo que dijo.',
-    'Lo que el vendedor no dijo (zona, envío, medidas, garantía, accesorios) no se menciona ni se insinúa.',
-    'Sin estadísticas ni porcentajes inventados.',
-  ]
-  if (!conPrecio) reglasHonestidad.push('No hay precio confirmado: el anuncio no muestra ninguno.')
-  const origen =
-    'Síntesis del proyecto Ponlo en venta: las reglas de su director creativo y su investigación de formatos de anuncio. No incluye cifras de rendimiento.'
+/* ---------- plan_de_anuncio ---------- */
+// El método del producto real, puesto en datos. Sale de:
+//   src/presenter.mjs   SCRIPT_SYSTEM (guion: gancho, lo que lo hace especial, llamada a la acción; máximo 22 palabras en
+//                       8 segundos; honestidad del personaje) y los compromisos que solo se publican si el vendedor los dijo;
+//   src/ugc-render.mjs  cierre de 2 a 3 segundos y las tres variantes de montaje (VARIANTS: tarjeta, dividida, momento);
+//   web/app.js          cómo se escribe el encargo (DATOS, TONOS y `componer`).
+// scripts/check-deska.mjs compara MONTAJES, TONOS y MAX_PALABRAS con esos archivos en cada corrida.
+// No trae cifras de rendimiento: no se inventan estadísticas.
+export const MAX_PALABRAS = 22
+export const MONTAJES = {
+  tarjeta: [
+    'La foto real en una tarjeta arriba, con el precio en una pastilla; subtítulos abajo en caja oscura; la marca del negocio chica en una esquina.',
+    'El personaje a cuadro con subtítulos abajo en caja oscura; la marca del negocio chica en una esquina.',
+  ],
+  dividida: [
+    'Pantalla dividida: el personaje arriba y, abajo, una franja fija con la foto real, el título y el precio; la marca solo en el cierre.',
+    'El personaje arriba y, abajo, una franja fija con el título y el precio; la marca solo en el cierre.',
+  ],
+  momento: [
+    'El personaje a pantalla completa; subtítulos arriba; la foto real entra grande cuando se nombra el producto y el precio cuando se dice; la marca como firma al inicio.',
+    'El personaje a pantalla completa; subtítulos arriba; el precio entra grande cuando se dice; la marca como firma al inicio.',
+  ],
+}
+export const TONOS = {
+  cercano: 'Quiero un tono cercano.',
+  elegante: 'Quiero un tono elegante.',
+  divertido: 'Quiero un tono divertido.',
+  directo: 'Quiero un tono directo, al grano.',
+  temporada: 'Quiero un tono de temporada.',
+}
 
-  if (tipo === 'servicio') {
-    reglasHonestidad.push(
-      'Si aparece un presentador, es un personaje ficticio: presenta el servicio y no se hace pasar por quien lo ofrece ni por un cliente. Sin reseñas inventadas.',
-    )
-    return {
-      nombre: 'Presentación del servicio',
-      formato: 'Video vertical 9:16 de 10 a 15 segundos. Puede no haber foto: texto grande o un presentador ficticio a cámara.',
-      escenas: [
-        {
-          orden: 1,
-          momento: 'apertura',
-          segundos: '0 a 3',
-          que_mostrar: 'El nombre del servicio en texto grande, o el presentador a cámara.',
-          que_decir: conPrecio
-            ? 'Qué servicio es y para quién, con el precio tal como lo dio el vendedor.'
-            : 'Qué servicio es y para quién. Sin precio.',
-        },
-        {
-          orden: 2,
-          momento: 'datos',
-          segundos: '3 a 10',
-          que_mostrar: 'Dos o tres hechos confirmados, uno por tarjeta; con subtítulos si hay voz.',
-          que_decir: 'Qué ofrece y lo que la gente pregunta primero (zona, horario, forma de atención), solo si el vendedor lo dijo.',
-        },
-        {
-          orden: 3,
-          momento: 'cierre',
-          segundos: '10 a 14',
-          que_mostrar: conPrecio ? 'Tarjeta final con el precio otra vez y el contacto que dio el vendedor.' : 'Tarjeta final con el contacto que dio el vendedor.',
-          que_decir: 'Una invitación corta, por ejemplo «Mándame mensaje».',
-        },
-      ],
-      reglas_texto: reglasTexto,
-      reglas_honestidad: reglasHonestidad,
-      origen,
-    }
-  }
+export function planDeAnuncio({ tipo, tiene_foto: conFoto, tiene_precio: conPrecio, tono } = {}) {
+  const servicio = tipo === 'servicio'
+  const fraseTono = Object.hasOwn(TONOS, tono) ? TONOS[tono] : ''
+  const partes = [
+    {
+      orden: 1,
+      parte: 'gancho',
+      segundos: '0 a 2',
+      que_se_ve: conFoto ? 'El personaje a cámara, grabado como con su teléfono; la foto real del vendedor entra a cuadro.' : 'El personaje a cámara, grabado como con su teléfono.',
+      que_se_dice: 'La primera frase deja claro de inmediato qué es o qué problema resuelve.',
+      ejemplo: servicio ? '¿Problemas con tu contrato de renta?' : 'Mira estas velas de soya.',
+    },
+    {
+      orden: 2,
+      parte: 'lo que lo hace especial',
+      segundos: '2 a 6',
+      que_se_ve: 'El personaje sigue hablando, con subtítulos grandes del guion ya verificado.',
+      que_se_dice: conPrecio
+        ? 'Lo que lo hace especial, con las palabras del vendedor, y el precio tal como lo dio, en pesos y con dígitos.'
+        : 'Lo que lo hace especial, con las palabras del vendedor. Sin precio: no se dice ninguno.',
+      ejemplo: servicio ? 'Clases para principiantes, niños y adultos.' : 'Hechas a mano, con aroma a canela.',
+    },
+    {
+      orden: 3,
+      parte: 'llamada a la acción',
+      segundos: '6 a 8',
+      que_se_ve: 'El personaje cierra mirando a cámara.',
+      que_se_dice: 'Una invitación corta que no hace pasar al personaje por el vendedor.',
+      ejemplo: servicio ? 'Escribe y pide informes.' : 'Manda mensaje y pregunta por ellas.',
+    },
+    {
+      orden: 4,
+      parte: 'cierre',
+      segundos: '8 a 10',
+      que_se_ve: `${conFoto ? 'La foto real del vendedor en grande, con el título' : 'El nombre del negocio o del servicio en texto grande'}${conPrecio ? ', el precio' : ''} y el nombre o el logo del negocio si el vendedor lo dio.`,
+      que_se_dice: 'Nada: es una pantalla de texto.',
+      ejemplo: '',
+    },
+  ]
+  const datos = [
+    'Qué es y qué lo hace especial (indispensable).',
+    conPrecio ? 'Precio: ya lo dio; se escribe tal como lo dijo.' : 'Precio (opcional): si no lo da, el anuncio no muestra ninguno.',
+    'Horario (opcional).',
+    'Entrega o envíos (opcional): solo se publican si el vendedor lo dice con sus palabras.',
+    'Zona o ciudad (opcional).',
+  ]
+  if (servicio || !conFoto) datos.push('Cita o contacto (opcional).')
+  datos.push('Nombre del negocio (opcional): se dice una vez, tal cual.')
+  if (conFoto) datos.push('La foto: del producto, del local o del trabajo, con buena luz y completo. Se sube en el panel Ponlo en venta, no aquí.')
 
-  reglasHonestidad.push(
-    'El video muestra el artículo real del vendedor, no uno parecido. El desgaste que se ve se enseña: la honestidad vende y evita reclamos.',
+  const reglas = [
+    'Solo hechos que dijo el vendedor: toda cifra del anuncio debe aparecer en sus hechos.',
+    'Envíos, entrega, zona, formas de pago, garantía, ofertas y disponibilidad: solo si el vendedor lo dijo con sus palabras. Querer el anuncio para WhatsApp no implica que haga envíos.',
+    'Estado, calidad, marca y modelo: como los dijo, sin subirles.',
+    'Lo que solo se ve en la foto no es un hecho. Lo que falta no se inventa: se omite.',
+    'El personaje es ficticio, creado con IA: presenta en tercera persona y no se hace pasar por el vendedor, por quien hizo el producto ni por un cliente, salvo que el vendedor lo pida de forma explícita.',
+    'Sin estadísticas, reseñas ni porcentajes inventados.',
+  ]
+  if (conFoto) reglas.push('El artículo que se ve es la foto real del vendedor: ningún modelo la redibuja y el personaje no la sostiene.')
+  if (!conPrecio) reglas.push('No hay precio confirmado: el anuncio no muestra ninguno.')
+
+  const encargo = [
+    'Un texto corto con las palabras del vendedor: qué es y qué lo hace especial.',
+    'En un renglón aparte, los datos que sí dio, así: Precio: 220 pesos. Horario: lunes a sábado. Entrega o envíos: entrego en el centro. Zona: Guadalajara.',
+  ]
+  if (fraseTono) encargo.push(`Al final, el tono que pidió: ${fraseTono}`)
+  encargo.push(
+    'Entre 8 y 2,000 caracteres. Nada que el vendedor no haya dicho.',
+    'Hechos: una frase por cada hecho, como lo dijo; con ellos se revisan las cifras del encargo.',
   )
+
   return {
-    nombre: 'Oferta directa con el artículo real',
-    formato: 'Video vertical 9:16 de 8 a 15 segundos para Marketplace o estados de WhatsApp, hecho con la foto real del artículo.',
-    escenas: [
-      {
-        orden: 1,
-        momento: 'apertura',
-        segundos: '0 a 2',
-        que_mostrar: 'El artículo completo. En dos segundos se decide si alguien se detiene.',
-        que_decir: conPrecio ? 'Qué es y el precio tal como lo dio el vendedor.' : 'Qué es. Sin precio.',
-      },
-      {
-        orden: 2,
-        momento: 'detalle',
-        segundos: '2 a 3',
-        que_mostrar: 'De cerca, lo más bonito o lo que da confianza: lo hecho a mano, la marca legible o el desgaste real. Una zona distinta a la apertura.',
-        que_decir: 'Una frase corta sobre ese detalle, con las palabras del vendedor.',
-      },
-      {
-        orden: 3,
-        momento: 'datos',
-        segundos: '2 a 3',
-        que_mostrar: 'Tarjeta de texto con el artículo de fondo.',
-        que_decir: 'De 2 a 4 datos confirmados que contestan lo que la gente pregunta primero.',
-      },
-      {
-        orden: 4,
-        momento: 'cierre',
-        segundos: '2 a 3',
-        que_mostrar: conPrecio ? 'El artículo completo otra vez, con el precio grande.' : 'El artículo completo otra vez.',
-        que_decir: 'Una invitación corta, por ejemplo «Mándame mensaje», y la zona o la entrega si el vendedor la confirmó.',
-      },
-    ],
-    reglas_texto: reglasTexto,
-    reglas_honestidad: reglasHonestidad,
-    origen,
+    nombre: conFoto ? 'Personaje que presenta, con la foto real' : 'Personaje que presenta el negocio',
+    formato: `Video vertical 9:16 de unos 10 segundos: un personaje ficticio habla a cámara 8 segundos (máximo ${MAX_PALABRAS} palabras) y un cierre de texto de 2 a 3 segundos. Lleva voz; la música no se añade.`,
+    partes,
+    montajes: Object.entries(MONTAJES).map(([nombre, [con, sin]]) => ({ nombre, como_se_ve: conFoto ? con : sin })),
+    montaje_nota: 'El panel Ponlo en venta elige uno de los tres al hacer el video; no hace falta pedirlo.',
+    datos_a_pedir: datos,
+    reglas,
+    encargo,
+    tono: fraseTono,
+    despues: 'Con el encargo guardado, la persona toca Copiar encargo en este panel y lo pega en el panel Ponlo en venta, que hace el video y el texto para publicar.',
+    origen: 'Método de Ponlo en venta: las reglas de su guionista y de su montaje. No incluye cifras de rendimiento.',
   }
 }
 
@@ -205,7 +219,7 @@ function idNuevo() {
   return `e${String(n).padStart(10, '0')}`
 }
 
-export async function guardarEncargo(almacen, { texto, hechos }) {
+export async function guardarEncargo(almacen, { texto, hechos, con_foto: conFoto }) {
   const limpio = recortar(String(texto ?? '').trim(), 2000)
   if (!limpio) return { ok: false, error: 'invalid' }
   return enFila(almacen, async () => {
@@ -219,7 +233,7 @@ export async function guardarEncargo(almacen, { texto, hechos }) {
       }
       if (!id) return { ok: false, error: 'failed' }
       const guardado = new Date().toISOString()
-      await almacen.set(claveDe(id), { id, texto: limpio, hechos: limpiarHechos(hechos), guardado })
+      await almacen.set(claveDe(id), { id, texto: limpio, hechos: limpiarHechos(hechos), ...(typeof conFoto === 'boolean' ? { con_foto: conFoto } : {}), guardado })
       for (let intento = 0; intento < 3; intento++) {
         if (indice.items.length >= MAX_ENCARGOS) break
         await almacen.set(CLAVE_INDICE, { contador: indice.contador + 1, items: [...indice.items, { id, guardado }] })
@@ -240,11 +254,22 @@ export async function encargosCompletos(almacen) {
   return todos.filter((e) => e && typeof e.texto === 'string').reverse() // el más nuevo primero
 }
 
+// ¿Las cifras del encargo están en sus hechos? Sin hechos no hay contra qué revisar: 'sin_hechos'.
+export function cifrasDe(e) {
+  const hechos = limpiarHechos(e?.hechos)
+  if (!hechos.length) return { estado: 'sin_hechos', sin_respaldo: [] }
+  const r = verificarAnuncio({ hechos, texto: e.texto })
+  return { estado: r.veredicto === 'aprobado' ? 'verificadas' : 'sin_respaldo', sin_respaldo: r.cifras_sin_respaldo.map((c) => c.cifra) }
+}
+const fotoDe = (e) => (e.con_foto === true ? 'con_foto' : e.con_foto === false ? 'sin_foto' : 'sin_decir')
+
 export async function listarEncargos(almacen) {
   const encargos = (await encargosCompletos(almacen)).slice(0, MAX_ENCARGOS).map((e) => ({
     id: recortar(e.id, 12),
     resumen: recortar(e.texto.replace(/\s+/g, ' '), 200),
     hechos_total: Math.min(Array.isArray(e.hechos) ? e.hechos.length : 0, 20),
+    foto: fotoDe(e),
+    cifras: cifrasDe(e).estado,
     guardado: recortar(e.guardado || '', 30),
   }))
   return { total: encargos.length, encargos }
@@ -253,8 +278,8 @@ export async function listarEncargos(almacen) {
 export async function leerEncargo(almacen, { id }) {
   const clave = String(id ?? '').trim()
   const e = /^e\d{1,10}$/.test(clave) ? await almacen.get(claveDe(clave)) : null
-  if (!e || typeof e.texto !== 'string') return { encontrado: false, id: recortar(clave, 12), texto: '', hechos: [], guardado: '' }
-  return { encontrado: true, id: e.id, texto: recortar(e.texto, 2000), hechos: limpiarHechos(e.hechos), guardado: recortar(e.guardado || '', 30) }
+  if (!e || typeof e.texto !== 'string') return { encontrado: false, id: recortar(clave, 12), texto: '', hechos: [], foto: 'sin_decir', cifras: 'sin_hechos', guardado: '' }
+  return { encontrado: true, id: e.id, texto: recortar(e.texto, 2000), hechos: limpiarHechos(e.hechos), foto: fotoDe(e), cifras: cifrasDe(e).estado, guardado: recortar(e.guardado || '', 30) }
 }
 
 export function borrarEncargo(almacen, id) {
@@ -268,8 +293,8 @@ export function borrarEncargo(almacen, id) {
 
 /* ---------- Despacho ---------- */
 export const ACCIONES = {
+  plan_de_anuncio: { kind: 'read', run: (input) => planDeAnuncio(input) },
   verificar_anuncio: { kind: 'read', run: (input) => verificarAnuncio(input) },
-  plantilla_anuncio: { kind: 'read', run: (input) => plantillaAnuncio(input) },
   guardar_encargo: { kind: 'write', run: (input, almacen) => guardarEncargo(almacen, input) },
   listar_encargos: { kind: 'read', run: (input, almacen) => listarEncargos(almacen) },
   leer_encargo: { kind: 'read', run: (input, almacen) => leerEncargo(almacen, input) },
@@ -286,12 +311,12 @@ export function respuestaDeFallo(accion) {
   switch (accion) {
     case 'verificar_anuncio':
       return { veredicto: 'rechazado', resumen: 'No se pudo revisar el anuncio; no se da por bueno.', cifras_revisadas: 0, cifras_sin_respaldo: [] }
-    case 'plantilla_anuncio':
-      return { nombre: 'No disponible', formato: 'No se pudo preparar la plantilla.', escenas: [], reglas_texto: [], reglas_honestidad: [], origen: 'Ponlo en venta' }
+    case 'plan_de_anuncio':
+      return { nombre: 'No disponible', formato: 'No se pudo preparar el plan.', partes: [], montajes: [], montaje_nota: '', datos_a_pedir: [], reglas: [], encargo: [], tono: '', despues: '', origen: 'Ponlo en venta' }
     case 'listar_encargos':
       return { total: 0, encargos: [] }
     case 'leer_encargo':
-      return { encontrado: false, id: '', texto: '', hechos: [], guardado: '' }
+      return { encontrado: false, id: '', texto: '', hechos: [], foto: 'sin_decir', cifras: 'sin_hechos', guardado: '' }
     default:
       return { ok: false, error: 'failed' }
   }

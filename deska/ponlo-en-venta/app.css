@@ -30,7 +30,6 @@ p { margin: 0; }
 .zona-foto.apagada { opacity: 1; color: var(--deska-text-tertiary, GrayText); }
 .zona-foto img { max-width: 100%; max-height: 180px; border-radius: var(--deska-radius-small, 6px); }
 .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.casilla { display: flex; gap: 6px; align-items: center; }
 textarea, input[type="text"] {
   width: 100%;
   color: var(--deska-text, FieldText);
@@ -79,3 +78,12 @@ video { width: 100%; max-height: 420px; background: var(--deska-surface, Field);
 .texto-bloque .boton { padding: 3px 10px; font-size: 12px; }
 .detalle { color: var(--deska-text-secondary, GrayText); }
 .bien { color: var(--deska-success, green); }
+.encabezado { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.contenido { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tarjeta { display: flex; flex-direction: column; gap: 6px; }
+.tarjeta h2 { margin: 0; }
+.mal { color: var(--deska-danger, red); }
+.letra-chica { font-size: 11px; color: var(--deska-text-tertiary, GrayText); }
+.eleccion { display: flex; gap: 8px; }
+.eleccion .opcion { flex: 1; padding: 9px 12px; font-weight: 600; }
+.eleccion .opcion[aria-pressed="true"] { border-color: var(--deska-accent, Highlight); box-shadow: inset 0 0 0 1px var(--deska-accent, Highlight); }

@@ -16,7 +16,7 @@ Un video vertical de unos 10 segundos (1080×1920) y el texto para publicarlo:
 
 ## Pruébalo
 
-https://www.ponloenventa.com — pide un código de acceso, que va en la entrega del Deskathon. La página dice «unos 3 minutos» por video.
+https://www.ponloenventa.com — abierto durante la evaluación del Deskathon (con tope diario de videos); después volverá a pedir código de acceso. La página dice «unos 3 minutos» por video.
 
 En tu computadora, sin llave ni llamadas a modelos: ver «Probar» más abajo (`npm test`, `npm run demo:fake`, `npm run start:fake`).
 
@@ -180,6 +180,6 @@ Dos community panels en `deska/` (el producto y sus acciones para otros agentes)
 - **Videos y fotos**: viven en el disco del servidor (`DATA_DIR`, volumen persistente en producción) y se borran al día. Cada video tiene una llave de dueño que solo conoce el navegador que lo pidió; «Tus videos» la guarda en ese navegador.
 - **Registro de uso (opcional)**: con `SUPABASE_URL` y `SUPABASE_KEY`, `server/registro.mjs` anota en Supabase el encargo escrito, el guion, el texto de la publicación, tiempos, costo estimado y errores. No guarda fotos, logos, videos ni IP. La llave es la publicable y las tablas solo permiten insertar (no leer, cambiar ni borrar). La página lo avisa antes de enviar.
 - **Señales anónimas** (`POST /api/evento`): visita, descarga, copia, compartir. Sin texto ni datos personales, con tope por minuto.
-- **Topes**: código de acceso con límite de intentos, tope diario de videos, una subida a la vez por cupo, cinco cambios por video.
+- **Topes**: código de acceso opcional con límite de intentos, tope diario de videos y tope por conexión, una subida a la vez por cupo, cinco cambios por video.
 - **Variantes de montaje**: se eligen de forma estable por negocio y foto; `PEV_UGC_VARIANT` fuerza una.
 

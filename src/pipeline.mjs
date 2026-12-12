@@ -6,7 +6,7 @@
 // Tercer camino (si el recorte no sirve o el respaldo no pasa la medición): la foto ORIGINAL a cuadro completo + rótulos. Siempre fiel.
 import { mkdir, writeFile, readFile, access, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { analyze, plan as plan0, checkFacts, secondPrices, factsWithChanges, checkClaims, stripClaims, unstatedTerms, checkUnstated, cutTerm, BRAND_TIP } from './agent.mjs';
+import { analyze, plan as plan0, addPostLine, checkFacts, secondPrices, factsWithChanges, checkClaims, stripClaims, unstatedTerms, checkUnstated, cutTerm, BRAND_TIP } from './agent.mjs';
 import { askJSON } from './llm.mjs';
 import { cutout } from './cutout.mjs';
 import { render, renderStudio, renderOriginal } from './render.mjs';
@@ -93,8 +93,8 @@ export function conNegocio(listing, negocio) {
   const n = negocio?.nombre;
   if (!n) return listing;
   const out = { ...listing };
-  if (!tieneNombre(out.marketplace_description, n) && !tieneNombre(out.marketplace_title, n)) out.marketplace_description = `${String(out.marketplace_description || '').trim()}\n\n${n}`.trim();
-  if (!tieneNombre(out.whatsapp_message, n)) out.whatsapp_message = `${String(out.whatsapp_message || '').trim()}\n— ${n}`.trim();
+  if (!tieneNombre(out.marketplace_description, n) && !tieneNombre(out.marketplace_title, n)) out.marketplace_description = addPostLine(out.marketplace_description, n, { sep: '\n\n', paragraph: true });
+  if (String(out.whatsapp_message || '').trim() && !tieneNombre(out.whatsapp_message, n)) out.whatsapp_message = `${String(out.whatsapp_message || '').trim()}\n— ${n}`.trim();
   return out;
 }
 // Marca del negocio para los render: { nombre, logoPath } o undefined.
@@ -147,7 +147,7 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   const result = { entregable, ...(state.negocio ? { negocio: state.negocio } : {}), sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0 && claims.ok, problems, claims }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
   await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
   await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
-  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
+  await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}${p.data.listing.whatsapp_message ? `\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}` : ''}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
   return result;
 }
 
@@ -241,7 +241,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
   // El precio que dio el vendedor nunca debe faltar en la publicación (una vez el director lo omitió).
   const precio = (p.data.price_label || '').match(/\d[\d,.]*/)?.[0];
   if (precio && !problems.length && !p.data.listing.marketplace_description.includes(precio.replace(/[.,]$/, ''))) {
-    p.data.listing.marketplace_description = p.data.listing.marketplace_description.trim() + ` Precio: ${p.data.price_label}.`;
+    p.data.listing.marketplace_description = addPostLine(p.data.listing.marketplace_description, `Precio: ${p.data.price_label}.`);
     nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
   }
   p.data.listing = conNegocio(p.data.listing, state.negocio);

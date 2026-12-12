@@ -88,6 +88,16 @@ test('dueño: al crear recibe su llave; el video aprobado se sirve por GET y HEA
   assert.ok(await existe(path.join(A.data, id, 'aprobado', 'video.mp4')), 'las salidas aprobadas viven aparte de los archivos de trabajo');
 });
 
+test('«Tus videos» tiene su dirección: /videos responde 200 con el index (también al recargar); un archivo que no existe sigue siendo 404', async () => {
+  const [inicio, videos] = await Promise.all([fetch(A.url + '/'), fetch(A.url + '/videos')]);
+  assert.equal(videos.status, 200); assert.match(videos.headers.get('content-type'), /^text\/html/);
+  const html = await videos.text();
+  assert.equal(html, await inicio.text());
+  assert.match(html, /<section id="v-videos"/);
+  assert.equal((await fetch(A.url + '/videos', { method: 'HEAD' })).status, 200);
+  assert.equal((await fetch(A.url + '/videos.js')).status, 404);
+});
+
 test('archivos de trabajo: ni la foto del vendedor ni el estado interno se sirven', async () => {
   const { id } = await crear(A);
   await terminar(A, id);

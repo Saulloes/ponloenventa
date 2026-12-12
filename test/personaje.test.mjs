@@ -10,7 +10,7 @@ import path from 'node:path';
 import { planBase, analysisBase, askSimulado } from './_apoyo.mjs';
 
 const { runJob, pickTemplate } = await import('../src/job.mjs');
-const { personaClaims, wantsNoPerson, compareSpoken, sellerAskedFirstPerson, clipPrompt, spokenUnsaid, commitments } = await import('../src/presenter.mjs');
+const { personaClaims, wantsNoPerson, compareSpoken, sellerAskedFirstPerson, clipPrompt, holdClipPrompt, holdRefPrompt, CLIP_NEGATIVE, HOLD_NEGATIVE, spokenUnsaid, commitments } = await import('../src/presenter.mjs');
 const { checkFacts } = await import('../src/agent.mjs');
 const { cleanNombre, prepareNegocio } = await import('../src/negocio.mjs');
 const { subtitleGroups, renderUgc, pickVariant, variantSeed, VARIANTS } = await import('../src/ugc-render.mjs');
@@ -207,7 +207,7 @@ test('sin foto (servicio): plantilla presentador; si el personaje falla, error c
   assert.equal(r.publicacion.titulo, 'Plomero a domicilio');
   // Falla el video y no hay foto: error claro, sin entregar nada a medias.
   const f = simulados({ over: servicio, animate: async () => { throw new Error('Veo: {"code":13}'); } });
-  await assert.rejects(runJob({ sellerText: texto, workDir: path.join(dir, 'servicio-falla'), deps: f.deps }), (e) => e.code === 'PRESENTADOR_FALLO' && /Sin foto no tengo otra forma/.test(e.message) && !/Veo|code/.test(e.message));
+  await assert.rejects(runJob({ sellerText: texto, workDir: path.join(dir, 'servicio-falla'), deps: f.deps }), (e) => e.code === 'PRESENTADOR_FALLO' && /^No pudimos hacer el video.*Sin foto no tenemos otra forma/.test(e.message) && !/Veo|code/.test(e.message));
   assert.ok(!(await exists(path.join(dir, 'servicio-falla', 'video.mp4'))));
 });
 
@@ -524,4 +524,19 @@ test('variantes: cada una se arma con y sin foto, precio y marca; sin precio no 
     w = path.join(dir, 'var-inventada');
     assert.equal((await renderUgc({ clipPath: clip, script: 'Mira estas velas. Cuestan 500 pesos. Manda mensaje.', variant: 'no-existe', workDir: w, outPath: path.join(w, 'video.mp4'), ...c })).variant, esperada, 'otro guion no cambia la variante, y una variante desconocida no rompe: se elige sola');
   } finally { process.env.PEV_UGC_VARIANT = 'tarjeta'; }
+});
+
+test('el clip se pide SOLO con voz: sin música, efectos ni ambiente, en el prompt y en el negativo', async () => {
+  const prompts = [clipPrompt(GUION), holdClipPrompt(GUION, false), holdClipPrompt(GUION, true), holdRefPrompt('A woman.', 'a kitchen', GUION, false)];
+  for (const p of prompts) {
+    for (const frase of ['only the voice', 'No background music', 'no soundtrack', 'no sound effects', 'no ambient noise', 'quiet room tone only']) assert.ok(p.includes(frase), `falta «${frase}»`);
+    assert.ok(p.includes(`"${GUION}"`), 'el guion sigue completo y entre comillas');
+  }
+  for (const n of [CLIP_NEGATIVE, HOLD_NEGATIVE]) for (const frase of ['background music', 'soundtrack', 'sound effects', 'ambient noise']) assert.ok(n.includes(frase), `el negativo no trae «${frase}»`);
+  // Y eso es lo que de verdad se le manda al modelo de video (prompt y negativePrompt).
+  const enviados = [];
+  const { deps } = simulados({ animate: async (a) => { enviados.push(a); await copyFile(clip, a.outPath); return { ms: 1, model: 'simulado' }; } });
+  await runJob({ sellerText: TEXTO, imagePath: foto, workDir: path.join(dir, 'solo-voz'), deps });
+  assert.ok(enviados.length >= 1);
+  for (const a of enviados) { assert.equal(a.audio, true); assert.match(a.prompt, /No background music, no soundtrack/); assert.match(a.negative, /background music/); }
 });

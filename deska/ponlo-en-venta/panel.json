@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "ponlo-en-venta",
   "name": "Ponlo en venta",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sube una foto o describe tu servicio y recibe un anuncio en video con voz para tus redes, con el texto listo para publicar.",
   "author": "Saúl López",
   "icon": "icon.svg",

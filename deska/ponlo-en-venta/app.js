@@ -4,8 +4,8 @@
  * HOST DEL SERVIDOR: se cambia en DOS líneas que deben decir lo mismo:
  *   1. aquí, en la constante HOST;
  *   2. en panel.json, dentro de "network".
- * `node scripts/check-deska.mjs` falla si no coinciden. Hoy apunta al despliegue
- * de prueba; si cambia el servidor, va solo el nombre del host, sin esquema ni ruta.
+ * `node scripts/check-deska.mjs` falla si no coinciden. Si cambia el servidor, va solo el nombre del host,
+ * sin esquema ni ruta.
  */
 const HOST = 'www.ponloenventa.com'
 const API = `https://${HOST}`
@@ -17,16 +17,17 @@ const FOTO_BYTES_MAX = 6 * 1024 * 1024
 const VIDEO_BYTES_MAX = 32 * 1024 * 1024 // límite de deska.files.save
 
 const CHIPS = {
-  // Las mismas ayudas que la web: cada una escribe el arranque del dato y la persona lo termina.
-  producto: [
+  // Los mismos datos que la web (web/app.js → DATOS y CHIPS): cada uno escribe el arranque del dato y la persona lo termina.
+  conFoto: [
     ['Precio', 'Precio: '],
     ['Horario', 'Horario: '],
     ['Entrega o envíos', 'Entrega o envíos: '],
     ['Zona o ciudad', 'Zona: '],
   ],
-  servicio: [
+  sinFoto: [
     ['Precio', 'Precio: '],
     ['Horario', 'Horario: '],
+    ['Entrega o envíos', 'Entrega o envíos: '],
     ['Zona o ciudad', 'Zona: '],
     ['Cita o contacto', 'Citas y contacto: '],
   ],
@@ -39,6 +40,7 @@ const estado = {
   jobId: null,
   token: null, // llave del dueño: el servidor la da al crear el trabajo y la pide para «Cambiar algo»
   foto: null, // { blob, url }
+  sinFoto: false, // la elección «Con foto» / «Sin foto»
   videoBlob: null,
   videoPromesa: null,
   reloj: 0,
@@ -71,13 +73,15 @@ function guardarEstado(clave, valor) {
 }
 
 /* ---------- Red: solo al host declarado, con límite de tiempo ---------- */
-async function pedir(ruta, { metodo = 'GET', cuerpo, ms = 20000 } = {}) {
+// `codigo`: el código de acceso va también en la cabecera X-Access-Code, igual que en la web (el servidor la admite en su
+// preflight: server/index.mjs → CORS). Sigue yendo en el cuerpo por si un servidor anterior solo lo lee de ahí.
+async function pedir(ruta, { metodo = 'GET', cuerpo, codigo, ms = 20000 } = {}) {
   const control = new AbortController()
   const limite = setTimeout(() => control.abort(), ms)
   try {
     const opciones = { method: metodo, signal: control.signal }
     if (cuerpo) {
-      opciones.headers = { 'Content-Type': 'application/json' }
+      opciones.headers = { 'Content-Type': 'application/json', ...(codigo ? { 'X-Access-Code': codigo } : {}) }
       opciones.body = JSON.stringify(cuerpo)
     }
     const res = await fetch(API + ruta, opciones)
@@ -109,7 +113,7 @@ function explicarFallo(err) {
 async function tomarFoto(lista) {
   const archivo = [...(lista || [])].find((f) => f.type.startsWith('image/'))
   if (!archivo) return
-  if ($('es-servicio').checked) return
+  if (estado.sinFoto) return
   decir('form-error', '')
   let blob = archivo
   try {
@@ -158,11 +162,25 @@ function aBase64(blob) {
   })
 }
 
+// La elección «Con foto» / «Sin foto» (la misma de la web) y lo que cambia con ella: zona de la foto, ayudas y ejemplo.
+function elegir(sinFoto, { guardar = true } = {}) {
+  estado.sinFoto = !!sinFoto
+  if (estado.sinFoto) quitarFoto()
+  if (guardar) guardarEstado('sinFoto', estado.sinFoto ? true : null)
+  decir('form-error', '')
+  pintarChips()
+}
+
 function pintarChips() {
-  const servicio = $('es-servicio').checked
+  const servicio = estado.sinFoto
+  $('op-con-foto').setAttribute('aria-pressed', String(!servicio))
+  $('op-sin-foto').setAttribute('aria-pressed', String(servicio))
+  $('eleccion-pista').textContent = servicio
+    ? 'Hablamos de tu negocio o servicio, sin mostrar el producto.'
+    : 'De tu producto, tu local o tu trabajo. Con buena luz y que se vea completo.'
   const caja = $('chips')
   caja.replaceChildren()
-  for (const [nombre, texto] of CHIPS[servicio ? 'servicio' : 'producto']) {
+  for (const [nombre, texto] of CHIPS[servicio ? 'sinFoto' : 'conFoto']) {
     const b = document.createElement('button')
     b.type = 'button'
     b.className = 'chip'
@@ -192,9 +210,9 @@ function guardarBorrador() {
 /* ---------- Enviar el encargo ---------- */
 async function enviar() {
   const texto = $('texto').value.trim()
-  const servicio = $('es-servicio').checked
+  const servicio = estado.sinFoto
   if (!texto) return decir('form-error', 'Cuéntanos qué vendes: qué es y qué lo hace especial.')
-  if (!servicio && !estado.foto) return decir('form-error', 'Falta la foto. Si es un servicio, marca «Es un servicio».')
+  if (!servicio && !estado.foto) return decir('form-error', 'Nos falta la foto. Elígela arriba o toca «Sin foto».')
   decir('form-error', '')
   $('enviar').disabled = true
   $('enviar').textContent = 'Enviando…'
@@ -207,14 +225,14 @@ async function enviar() {
     const codigo = $('codigo').value.trim()
     if (codigo) cuerpo.codigo = codigo
     await guardarEstado('codigo', codigo || null)
-    const res = await pedir('/api/jobs', { metodo: 'POST', cuerpo, ms: 60000 })
+    const res = await pedir('/api/jobs', { metodo: 'POST', cuerpo, codigo, ms: 60000 })
     if (!res || !res.id) throw new Error('El servidor no devolvió el número del trabajo.')
     seguir(String(res.id), typeof res.token === 'string' ? res.token : null)
   } catch (err) {
     decir('form-error', explicarFallo(err))
   } finally {
     $('enviar').disabled = false
-    $('enviar').textContent = 'Hacer mi video'
+    $('enviar').textContent = 'Hacer mi anuncio'
   }
 }
 
@@ -236,8 +254,8 @@ function seguir(id, token = estado.jobId === id ? estado.token : null) {
 }
 
 // Una línea por paso. El servidor manda dos formas en `pasos` (server/index.mjs → toPaso):
-//   { tipo: 'paso', texto }                                   etapa que arranca
-//   { tipo: 'nota', agente, nombre, titulo, detalle?, ok }    un agente terminó
+//   { tipo: 'paso', texto }                                              etapa que arranca
+//   { tipo: 'nota', agente, nombre, titulo, detalle?, ok, veredicto? }   un agente terminó
 // La bitácora del resultado trae otra: { agente, nombre, rol, hizo, porque, ok } (aquí llega con type: 'nota').
 function lineaDePaso(p) {
   const li = document.createElement('li')
@@ -254,21 +272,21 @@ function lineaDePaso(p) {
     li.append(String(p.titulo || p.hizo || p.texto || ''))
     if (p.titulo && p.detalle) li.append(` — ${p.detalle}`)
     if (p.porque) li.append(` — ${p.porque}`)
-    // En el progreso solo se marca lo que NO pasó (el servidor manda ok en todas las notas); en la bitácora, las dos.
-    if (p.ok === false || (p.ok === true && p.tipo !== 'nota')) {
-      const marca = document.createElement('span')
-      marca.className = p.ok ? 'bien' : 'mal'
-      marca.textContent = p.ok ? ' (pasó)' : ' (no pasó)'
-      li.append(marca)
-    }
   } else {
     li.textContent = String((p && (p.texto || p.hizo)) || '')
   }
   return li
 }
 
+// Un intento que un revisor rechazó se rehace por dentro: a la persona no se le muestra (ni «no pasó» ni «corrigió»);
+// mientras tanto ve que el equipo sigue trabajando. Igual que la web.
+const descartado = (p) => !!p && (p.veredicto === 'rechazado' || p.ok === false)
+
 function pintarPasos(destino, pasos) {
-  const items = (Array.isArray(pasos) ? pasos : []).map(lineaDePaso).filter((li) => li.textContent.trim())
+  const items = (Array.isArray(pasos) ? pasos : [])
+    .filter((p) => !descartado(p))
+    .map(lineaDePaso)
+    .filter((li) => li.textContent.trim())
   destino.replaceChildren(...items)
   return items.length
 }
@@ -388,12 +406,9 @@ function resultado(job) {
   soltarVideo()
   bajarVideo(url).catch(() => {})
 
-  const textos = [
-    ['Título', pub.titulo],
-    ['Descripción', pub.descripcion],
-    ['Versión corta', pub.whatsapp],
-  ].filter(([, t]) => typeof t === 'string' && t.trim())
-  $('textos').replaceChildren(...textos.map(([n, t]) => bloqueTexto(n, t)))
+  // Un solo texto copiable, como en la web: título y descripción juntos.
+  const publicacion = [pub.titulo, pub.descripcion].filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()).join('\n\n')
+  $('textos').replaceChildren(...(publicacion ? [bloqueTexto('Título y descripción', publicacion)] : []))
 
   const sugerencias = (Array.isArray(r.sugerencias) ? r.sugerencias : []).filter((s) => s && s.tip)
   $('sugerencias').replaceChildren(
@@ -464,9 +479,10 @@ async function pedirCambio() {
   $('cambio-enviar').disabled = true
   try {
     const cuerpo = { texto }
-    if ($('codigo').value.trim()) cuerpo.codigo = $('codigo').value.trim()
+    const codigo = $('codigo').value.trim()
+    if (codigo) cuerpo.codigo = codigo
     if (estado.token) cuerpo.token = estado.token // sin llave (trabajo viejo) se manda sin ella
-    const res = await pedir(`/api/jobs/${encodeURIComponent(estado.jobId)}/cambio`, { metodo: 'POST', cuerpo, ms: 60000 })
+    const res = await pedir(`/api/jobs/${encodeURIComponent(estado.jobId)}/cambio`, { metodo: 'POST', cuerpo, codigo, ms: 60000 })
     $('video').removeAttribute('src')
     $('video').load()
     seguir(String((res && res.id) || estado.jobId))
@@ -526,10 +542,8 @@ document.addEventListener('drop', (ev) => {
   $('zona-foto').classList.remove('sobre')
   if (!$('vista-form').hidden && ev.dataTransfer) tomarFoto(ev.dataTransfer.files)
 })
-$('es-servicio').addEventListener('change', () => {
-  if ($('es-servicio').checked) quitarFoto()
-  pintarChips()
-})
+$('op-con-foto').addEventListener('click', () => elegir(false))
+$('op-sin-foto').addEventListener('click', () => elegir(true))
 $('texto').addEventListener('input', guardarBorrador)
 $('enviar').addEventListener('click', enviar)
 $('cancelar').addEventListener('click', empezarDeNuevo)
@@ -537,6 +551,7 @@ $('otro').addEventListener('click', () => {
   $('texto').value = ''
   guardarEstado('borrador', null)
   quitarFoto()
+  elegir(false)
   empezarDeNuevo()
 })
 $('reintentar').addEventListener('click', empezarDeNuevo)
@@ -558,15 +573,15 @@ if (HOST_PENDIENTE) {
     'Falta conectar este panel con su servidor: cambia el host en panel.json ("network") y en app.js (HOST). Ver deska/README.md.'
   $('aviso-host').hidden = false
 }
-pintarChips()
-const [codigo, borrador, trabajo] = await Promise.all(
-  ['codigo', 'borrador', 'trabajo'].map((clave) =>
+const [codigo, borrador, trabajo, sinFoto] = await Promise.all(
+  ['codigo', 'borrador', 'trabajo', 'sinFoto'].map((clave) =>
     deska.storage.get(clave).catch((err) => {
       console.warn(`storage ${clave}:`, err.code)
       return null
     }),
   ),
 )
+elegir(sinFoto === true, { guardar: false })
 if (typeof codigo === 'string') $('codigo').value = codigo
 if (typeof borrador === 'string') $('texto').value = borrador
 if (trabajo && typeof trabajo.id === 'string') seguir(trabajo.id, typeof trabajo.token === 'string' ? trabajo.token : null)

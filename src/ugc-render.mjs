@@ -37,6 +37,8 @@ export async function probe(file) {
   return { duration: +j.format?.duration || 0, audio: (j.streams || []).some((s) => s.codec_type === 'audio'), width: v.width, height: v.height };
 }
 // Ventana en la que el personaje habla, por detección de silencio (sin modelo). Si no se distingue (ruido de ambiente), casi todo el clip.
+export const AUDIO_CLEAN_CHAIN = 'highpass=f=90:poles=2,lowpass=f=9000:poles=2,agate=threshold=0.012:ratio=2:range=0.35:attack=8:release=220:knee=4';
+const AUDIO_CLEAN = process.env.PEV_UGC_AUDIO === 'limpio' ? AUDIO_CLEAN_CHAIN : '';
 export async function speechWindow(file, duration) {
   const def = { from: 0.25, to: Math.max(1, duration - 0.5), detected: false };
   try {
@@ -612,7 +614,11 @@ export async function renderUgc({ clipPath, photoPath, script, title = '', price
   });
   const total = D + closeDur;
   fg += `[c${closeLayers.length}]trim=duration=${closeDur.toFixed(3)},setpts=PTS-STARTPTS,setsar=1,fps=${FPS},settb=1/${FPS}[close];[main][close]xfade=transition=fade:duration=${XF}:offset=${D.toFixed(3)},format=yuv420p[v];`;
-  if (info.audio) fg += `[0:a]aresample=44100,apad,atrim=0:${total.toFixed(3)}[a]`;
+  // Audio: el del clip, tal cual. Filtro OPCIONAL (PEV_UGC_AUDIO=limpio, apagado por defecto): pasa-altos 90 Hz + pasa-bajos 9 kHz + compuerta
+  // suave (máx. −9 dB entre palabras). Medido el 11-dic en 17 clips guardados: no cambia el cuerpo de la voz (≤0.06 dB) pero le quita
+  // 0.4–1.1 dB a las consonantes y, justo en los clips con más ruido de fondo, casi no lo baja (0.6–1.3 dB entre palabras); afftdn sí
+  // dañaba la voz (−2 a −3 dB). No quita música que suena DEBAJO de la voz: eso se evita al generar el clip (SOLO_VOZ en src/presenter.mjs).
+  if (info.audio) fg += `[0:a]aresample=44100,${AUDIO_CLEAN ? `${AUDIO_CLEAN},` : ''}apad,atrim=0:${total.toFixed(3)}[a]`;
   else { inputs.push('-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100'); fg += `[${n}:a]anull[a]`; }
   await run([...inputs, '-filter_complex', fg, '-map', '[v]', '-map', '[a]', '-t', total.toFixed(3), '-r', String(FPS), '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', outPath]);
   const poster = outPath.replace(/\.mp4$/, '.jpg');

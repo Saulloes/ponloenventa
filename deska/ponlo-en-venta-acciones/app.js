@@ -1,8 +1,10 @@
 /* Ponlo en venta: acciones.
- * Este panel es el MCP del producto dentro de Deska: otros agentes llaman sus acciones.
+ * Este panel es el MCP del producto dentro de Deska: «el agente prepara, el panel produce». Un agente pide el plan de
+ * anuncio, escribe el encargo, lo verifica y lo guarda aquí; la persona lo copia al panel «Ponlo en venta», que hace el video.
+ * El paso de un panel a otro es copiar y pegar: el sandbox de Deska no deja que un panel lea los datos de otro.
  * No declara `network` (Deska lo prohíbe a un panel con `agent`): todo se resuelve aquí mismo.
  */
-import { ejecutar, respuestaDeFallo, verificarAnuncio, encargosCompletos, borrarEncargo, ACCIONES } from './acciones.js'
+import { ejecutar, respuestaDeFallo, verificarAnuncio, encargosCompletos, borrarEncargo, cifrasDe, ACCIONES } from './acciones.js'
 
 const $ = (id) => document.getElementById(id)
 const almacen = {
@@ -46,6 +48,14 @@ if (deska.place !== 'connector') {
 
 function montar() {
   $('p-revisar').addEventListener('click', probar)
+  $('ejemplo-copiar').addEventListener('click', async () => {
+    try {
+      await deska.clipboard.write($('ejemplo').textContent)
+      $('ejemplo-nota').textContent = 'Ejemplo copiado. Pégalo en una tarea de tu agente y cambia lo que vendes por lo tuyo.'
+    } catch (err) {
+      $('ejemplo-nota').textContent = err.code === 'not_focused' ? 'Toca el panel y vuelve a copiar.' : 'No se pudo copiar. Selecciona el texto y cópialo con el teclado.'
+    }
+  })
   // Otra copia del panel (o la página oculta) guardó o borró un encargo.
   deska.on('storage', ({ key }) => {
     if (key === 'indice' || String(key).startsWith('encargo.')) pintarEncargos()
@@ -87,7 +97,7 @@ async function pintarEncargos() {
       nombre.textContent = fecha && !Number.isNaN(fecha.getTime()) ? `${e.id} · ${fecha.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}` : e.id
       const acciones = document.createElement('div')
       acciones.className = 'fila'
-      const copiar = boton('Copiar')
+      const copiar = boton('Copiar encargo', 'boton primario')
       const borrar = boton('Borrar', 'boton-texto')
       acciones.append(copiar, borrar)
       cab.append(nombre, acciones)
@@ -97,7 +107,29 @@ async function pintarEncargos() {
       texto.textContent = e.texto
       caja.append(cab, texto)
 
+      // Lo que la persona necesita saber antes de pegarlo: si lleva foto y si las cifras salen de lo que dijo.
+      const cifras = cifrasDe(e)
+      const estado = document.createElement('p')
+      estado.className = 'pista'
+      const foto = e.con_foto === true ? 'Con foto: tenla a la mano. ' : e.con_foto === false ? 'Sin foto. ' : ''
+      const marca = document.createElement('span')
+      if (cifras.estado === 'verificadas') {
+        marca.className = 'bien'
+        marca.textContent = 'Las cifras del encargo están en los hechos.'
+      } else if (cifras.estado === 'sin_respaldo') {
+        marca.className = 'mal'
+        marca.textContent = `Revisa antes de usarlo: ${cifras.sin_respaldo.slice(0, 5).join(', ')} no aparece en los hechos.`
+      } else {
+        marca.textContent = 'Se guardó sin hechos: no hay contra qué revisar las cifras.'
+      }
+      estado.append(foto, marca)
+      caja.append(estado)
+
       if (hechos.length) {
+        const rotulo = document.createElement('p')
+        rotulo.className = 'etiqueta'
+        rotulo.textContent = 'Hechos que dijo el vendedor'
+        caja.append(rotulo)
         const lista = document.createElement('ul')
         lista.className = 'lista detalle'
         for (const h of hechos) {
@@ -109,11 +141,11 @@ async function pintarEncargos() {
       }
 
       copiar.addEventListener('click', async () => {
-        const todo = hechos.length ? `${e.texto}\n\nHechos confirmados:\n${hechos.map((h) => `- ${h}`).join('\n')}` : e.texto
         try {
+          // Se copia solo el texto del encargo, que es lo que recibe el panel del producto; los hechos se quedan aquí.
           // La copia va primero, dentro del clic: Deska la rechaza si el panel ya no tiene el foco.
-          await deska.clipboard.write(todo)
-          $('encargos-nota').textContent = 'Encargo copiado. Pégalo en el panel «Ponlo en venta».'
+          await deska.clipboard.write(e.texto)
+          $('encargos-nota').textContent = `Encargo copiado. Abre el panel «Ponlo en venta», toca «Hacer mi anuncio»${e.con_foto === false ? ', elige «Sin foto»' : e.con_foto === true ? ', elige «Con foto»' : ''} y pégalo en «Tu encargo».`
         } catch (err) {
           $('encargos-nota').textContent =
             err.code === 'not_focused' ? 'Toca el panel y vuelve a copiar.' : 'No se pudo copiar. Selecciona el texto y cópialo con el teclado.'

@@ -13,30 +13,40 @@
   <main id="app">
     <header class="cabecera">
       <h1>Ponlo en venta: acciones</h1>
-      <p class="sub">Lo que tus agentes pueden hacer con este panel. Todo ocurre en esta computadora, sin internet.</p>
+      <p class="sub">Tu agente prepara el encargo de tu anuncio con el método de Ponlo en venta: estructura, datos y reglas de honestidad.<br>
+        Tú lo copias aquí y lo pegas en el panel «Ponlo en venta», que hace el video. Todo esto ocurre en esta computadora, sin internet.</p>
     </header>
 
-    <p class="aviso" id="mcp-apagado" hidden>Las acciones de este panel están apagadas. Enciéndelas en su página del Marketplace (Permissions).</p>
+    <p class="aviso" id="mcp-apagado" hidden>Las acciones de este panel están apagadas. Enciéndelas en su página del Marketplace o en Settings › Agents › Panel MCPs.</p>
+
+    <section class="tarjeta">
+      <div class="encabezado">
+        <h2>Pídeselo a tu agente</h2>
+        <button type="button" class="boton" id="ejemplo-copiar">Copiar ejemplo</button>
+      </div>
+      <p class="contenido" id="ejemplo">Prepárame un anuncio con Ponlo en venta. Vendo velas de soya hechas a mano, con aroma a canela, a 220 pesos cada una. Entrego en el centro de Guadalajara. Mi negocio se llama Velas Luna y tengo foto. Usa el panel «Ponlo en venta: acciones»: pide el plan de anuncio, escribe el encargo solo con lo que te dije, verifícalo contra mis hechos y guárdalo.</p>
+      <p class="pista" id="ejemplo-nota" role="status" aria-live="polite">Cambia lo que vendes por lo tuyo. El agente trabaja en una tarea local y supervisada de esta computadora.</p>
+    </section>
 
     <section>
       <h2>Encargos guardados</h2>
-      <p class="pista" id="encargos-vacio">Todavía no hay encargos. Un agente puede guardarlos con «guardar_encargo».</p>
+      <p class="pista" id="encargos-vacio">Todavía no hay encargos. Cuando tu agente guarde uno, aparece aquí con su botón «Copiar encargo».</p>
       <div id="encargos"></div>
       <p class="pista" id="encargos-nota" role="status" aria-live="polite"></p>
     </section>
 
-    <section class="tarjeta">
-      <h2>Probar «verificar_anuncio»</h2>
-      <label class="etiqueta" for="p-hechos">Hechos confirmados (uno por línea)</label>
+    <details class="extra">
+      <summary>Revisar las cifras de un texto a mano</summary>
+      <label class="etiqueta" for="p-hechos">Hechos que dijo el vendedor (uno por línea)</label>
       <textarea id="p-hechos" rows="3" maxlength="6000" placeholder="2 raquetas de tenis&#10;$3,500 las dos&#10;Entrega en Zapopan"></textarea>
       <label class="etiqueta" for="p-texto">Texto del anuncio</label>
       <textarea id="p-texto" rows="3" maxlength="4000" placeholder="2 raquetas por $3,500. Garantía de 6 meses."></textarea>
       <div class="fila">
-        <button type="button" class="boton primario" id="p-revisar">Revisar cifras</button>
+        <button type="button" class="boton" id="p-revisar">Revisar cifras</button>
       </div>
       <p id="p-veredicto" role="status" aria-live="polite"></p>
       <ul class="lista" id="p-lista"></ul>
-    </section>
+    </details>
   </main>
 </body>
 </html>
