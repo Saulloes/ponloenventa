@@ -178,3 +178,12 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Texto de publicación por partes (gancho, cuerpo, dato práctico, llamada, hashtags). Prompt de video pide solo voz; falta oír un clip real.
 - Deska: dos paneles v0.2.0 («Ponlo en venta» y «Ponlo en venta: acciones» con `plan_de_anuncio`), «Ready» en Deska Desktop; se envían a revisión.
 - Demo: guion en `docs/pitch/guion-demo.md` (aún menciona el código y la toma del rechazo: corregir antes de grabar). Formulario: `docs/pitch/entrega-formulario.md`.
+
+
+## Mañana del 12-dic (07:45) — manda sobre lo anterior
+- Video demo final: 1:29, público en YouTube (https://youtu.be/R5ynl3s2Di4), con narración de voz generada con un modelo abierto. No muestra rechazos entre agentes (decisión de Saúl). El guion de `docs/pitch/guion-demo.md` quedó como documento de trabajo.
+- Deska: un agente llamó las acciones del panel por MCP y guardó el encargo; el panel del producto hizo un video real en producción. Ese tramo sale en el video. Los paneles siguen en revisión del Marketplace.
+- Formulario de «Mi equipo»: lleno con los textos de `docs/pitch/entrega-formulario.md` (dentro de los límites reales: 400 y 500). Lo guarda y entrega Saúl antes de las 12:00.
+- Código: topes por IP con `X-Real-IP`, foto solo en formatos de foto, color validado antes del SVG; el reloj no corre en fila. Último despliegue: `ff4e1cd`. Pruebas: 159 de 159.
+- Último score del juez: 85/110 (estimado), con mejoras solo de texto.
+- Después del anuncio de ganadores (12-dic 14:00), cuando Saúl lo diga: volver a poner `PEV_ACCESS_CODE`, repo a privado (el video muestra la dirección del repo) y decidir la analítica del sitio (con o sin cookies; implica aviso de privacidad).
