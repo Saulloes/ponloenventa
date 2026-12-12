@@ -1,3 +1,3 @@
 # Borradores del agente pitch-demo (11-dic)
 
-Ya aplicados a `README.md`, `docs/demo-guion.md` y `docs/descripcion-entrega.md`, que son las versiones vigentes. Se conservan como evidencia de la delegación; pueden estar desactualizados.
+Versiones vigentes: `entrega-formulario.md` (campos del formulario) y `descripcion-entrega.md` (descripción del video), en esta carpeta. Lo demás se conserva como evidencia de la delegación y puede estar desactualizado.

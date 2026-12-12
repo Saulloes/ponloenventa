@@ -599,5 +599,5 @@ for (const dir of carpetas) {
   for (const a of avisos) console.log(`  aviso: ${a}`)
   if (errores.length) malos += 1
 }
-console.log(malos ? `\n${malos} panel(es) con errores.` : '\nTodo pasa las reglas locales. Falta la prueba real: «Load a folder» en Deska.')
+console.log(malos ? `\n${malos} panel(es) con errores.` : '\nTodo pasa las reglas locales. (La carga real con «Load a folder» se probó en Deska Desktop 2.10.0.)')
 process.exit(malos ? 1 : 0)

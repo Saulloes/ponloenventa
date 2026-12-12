@@ -29,7 +29,6 @@ import { repararVideos } from './reparar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_DIR = path.join(ROOT, 'web');
-const FONT_DIR = path.join(ROOT, 'node_modules', '@fontsource', 'archivo', 'files');
 const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data/jobs');
 const PORT = +(process.env.PORT || 8787);
 const FAKE = process.env.PEV_FAKE === '1';
@@ -133,6 +132,7 @@ async function normalizePhoto(data, outPath) {
     // metadata() solo lee la cabecera: el tope de píxeles se aplica ANTES de decodificar (una imagen enorme puede pesar muy poco).
     const meta = await sharp(data, { failOn: 'none', limitInputPixels: false }).metadata();
     if (!meta.width || !meta.height) throw new Error('sin tamaño');
+    if (!['jpeg', 'png', 'webp', 'heif', 'gif'].includes(meta.format)) throw new Error('formato no admitido'); // nada de SVG ni formatos raros: solo fotos
     if (meta.width * meta.height > MAX_PIXELS) throw new HttpError(413, 'La foto es demasiado grande. Tómala con la cámara normal del teléfono o mándanos una captura de pantalla.');
     if (meta.width < 200 || meta.height < 200) throw new HttpError(400, 'La foto es muy chiquita. Toma una más grande, donde tu artículo se vea completo.');
     await sharp(data, { failOn: 'none', limitInputPixels: MAX_PIXELS }).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toFile(outPath);
@@ -158,8 +158,9 @@ async function normalizeLogo(data, outPath) {
   }
 }
 
-// De quién viene la petición (detrás del proxy de Railway llega en X-Forwarded-For). Solo se usa en memoria para topes; no se guarda.
-const ipDe = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '?';
+// De quién viene la petición. Detrás del proxy de Railway llega en X-Real-IP; de X-Forwarded-For solo vale el ÚLTIMO valor
+// (el que agrega el proxy): los anteriores los escribe el cliente y servirían para saltarse los topes. Solo en memoria; no se guarda.
+const ipDe = (req) => String(req.headers['x-real-ip'] || '').trim() || String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket?.remoteAddress || '?';
 // Tope simple por clave y ventana, en memoria.
 function tope(max, ventanaMs) {
   const m = new Map();
@@ -920,8 +921,6 @@ async function route(req, res) {
     return res.end(req.method === 'HEAD' ? undefined : txt);
   }
 
-  m = /^\/fonts\/(archivo-latin-(?:400|600|800)-normal\.woff2)$/.exec(p);
-  if (m) return sendFile(req, res, path.join(FONT_DIR, m[1]), { 'Cache-Control': 'public, max-age=31536000, immutable' });
 
   // Web estática. Cualquier ruta sin extensión cae en index.html.
   let rel = p === '/' ? 'index.html' : p.slice(1);

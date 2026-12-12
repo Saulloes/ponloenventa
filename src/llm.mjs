@@ -1,8 +1,8 @@
-// Cerebro del agente. Dos backends con la misma interfaz:
+// Cerebro del agente. Tres backends con la misma interfaz:
 //  - "claude-cli": usa `claude -p` (Claude Code headless) — útil en desarrollo local.
 //  - "anthropic":  usa la API de Anthropic con ANTHROPIC_API_KEY.
 //  - "vertex":     Gemini en Google Vertex AI (créditos de Google Cloud). Predeterminado.
-// Ambos devuelven un objeto JSON validado contra `schema`.
+// Los tres devuelven un objeto JSON validado contra `schema`.
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

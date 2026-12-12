@@ -1,53 +1,59 @@
-# Descripción para el formulario de entrega — Ponlo en venta
+# Descripción para YouTube — Ponlo en venta (Deskathon 2026)
 
-Escrita el 11-dic-2026 (noche) para el producto posterior al giro del 11-dic. Sustituye a `docs/descripcion-entrega.md`, que describe el flujo anterior.
+Reescrita el 12-dic-2026. Los textos del formulario de «Mi equipo» están en `docs/pitch/entrega-formulario.md`.
 
-El organizador pide: «Qué problema resuelve, cómo se usa y cómo usaron agentes de IA». La longitud máxima del campo no es pública (`docs/deskathon-reglas.md`, FALTA). Los conteos de caracteres de abajo son aproximados: contarlos antes de pegar.
+- YouTube no interpreta Markdown: el bloque de abajo es texto plano y se pega tal cual.
+- Visibilidad: «Público» o «No listado». La regla pide que el video se vea sin cuenta.
+- Longitud: unos 1,900 caracteres (YouTube admite 5,000).
 
-`[CÓDIGO]` = el código de acceso para el jurado. Saúl lo pega desde 1Password al llenar el formulario; no se escribe en el repo.
+## Título
 
-## Versión corta (~600 caracteres)
+Ponlo en venta — anuncios en video para negocios chicos (Deskathon 2026)
 
-Ponlo en venta hace anuncios en video para negocios chicos (velas, café, repostería, clases, servicios) sin que el dueño sepa editar ni escribir prompts. Subes una foto de lo que vendes, cuentas qué es y, si quieres, pones nombre y logo. Un equipo de agentes escribe el guion, crea un personaje ficticio que lo presenta con voz y revisa el resultado: un revisor quita cifras y promesas que no dijiste y, si el personaje dice otra cifra, la toma se descarta. Recibes un video vertical de unos 10 segundos y el texto para publicar. Sin foto también funciona. Lo construimos con agents de Claude Code. Pendiente: música y más formatos.
+## Descripción (pegar tal cual)
 
-## Versión larga (~1,500 caracteres)
+```
+Ponlo en venta hace anuncios en video para negocios chicos (velas, café, pan, clases, servicios). Subes una foto (opcional), cuentas qué vendes y recibes un video vertical de unos 10 segundos con voz y el texto para publicarlo.
 
-**Qué problema resuelve.** Quien tiene un negocio chico (velas, café, repostería, clases, servicios) necesita anuncios en video para Facebook, Instagram y WhatsApp, y no sabe editar ni escribir prompts. Ponlo en venta le entrega el anuncio terminado y el texto para publicarlo.
+Probar: https://www.ponloenventa.com (abierto sin código durante la evaluación del Deskathon 2026, con tope diario de videos)
+Código: https://github.com/Saulloes/ponloenventa
 
-**Cómo se usa.** En https://www.ponloenventa.com (código: [CÓDIGO]) subes una foto de lo que vendes, cuentas qué es y, si quieres, pones el nombre y el logo de tu negocio. No hay más preguntas. En unos 3 minutos recibes un video vertical de unos 10 segundos: un personaje ficticio, con voz en español de México, presenta tu producto; tu foto real aparece en una tarjeta, con subtítulos y tu marca. Para servicios funciona sin foto.
+CÓMO FUNCIONA
+- Gemini en Vertex analiza el encargo, dirige y escribe el guion.
+- Un modelo de imagen crea un personaje ficticio y Veo 3.1 Lite lo anima con voz. El video lleva la etiqueta «Personaje creado con IA».
+- Revisores entre pasos: una regla sin modelo detiene cualquier cifra que el vendedor no dijo; un revisor transcribe la grabación y descarta la toma si no coincide con el guion.
+- FFmpeg monta el clip con la foto real del artículo (ningún modelo la redibuja), subtítulos, nombre y logo.
+- Cada video tarda 2 a 3 minutos y cuesta unos US$0.65 (estimado con precio de lista, no leído de facturación).
 
-**Cómo usamos agentes.** En el producto trabajan analista, director, guionista, revisor de datos, casting, actor (Veo 3.1 Lite), revisor de la grabación y editor. El revisor de datos regresa el guion si trae una cifra o una promesa que no dijiste. El revisor de la grabación transcribe al personaje y descarta la toma si las cifras no son las del guion. La pantalla de espera lo muestra en vivo. Probamos que el personaje sostuviera el artículo: 0 de 9 intentos pasaron la revisión, así que está apagado. En un lote de 6 negocios, 4 salieron a la primera y 2 al repetirlos. Costo estimado de lista: US$0.60 a 0.65 por video.
+SOBRE ESTE VIDEO
+- Las tomas de interfaz son una repetición acelerada de una corrida real, que tardó 129 segundos.
+- Incluye 23 segundos de grabación real en iPhone.
 
-Lo construimos con agents de Claude Code: coordinador, juez con la rúbrica del evento, usuaria de prueba y revisor antes de cada push (`docs/proceso-ia.md`).
+DENTRO DE DESKA
+Dos community panels: «Ponlo en venta» (el producto) y «Ponlo en venta: acciones» (5 acciones que otros agentes llaman por MCP). Versión 0.2.0, enviados al Marketplace y en espera de revisión. Se instalan con «Load a folder»; los pasos están en deska/README.md del repositorio.
 
-**Respaldo y pendientes.** Si el personaje falla, se entrega un video hecho solo con tu foto. Pendiente: música, más formatos y cobro.
+CÓMO SE CONSTRUYÓ
+Con Claude Code como coordinador y seis subagentes definidos en .claude/agents/. Cada delegación está registrada en docs/proceso-ia.md.
 
-## Línea de Deska (agregar solo si se probó dentro de Deska)
+PENDIENTE
+Música (hoy solo se sugiere), más formatos de anuncio, cobro y cuentas de usuario. Los revisores con modelo reducen errores; no los eliminan.
+```
 
-«En Deska: dos community panels, el producto y cinco acciones para otros agentes; `verificar_anuncio` revisa las cifras de un anuncio contra los hechos. Instalación: `deska/README.md`.»
+## De dónde sale cada dato
 
-Si los paneles no se cargaron y probaron en Deska antes de la entrega, usar: «En Deska: dos community panels escritos y validados en local, sin probar dentro de Deska (`deska/README.md`).»
-
-## Qué funciona hoy, qué es respaldo y qué es ruta
-
-| Estado | Qué |
-|---|---|
-| Funciona hoy | Anuncio con personaje ficticio y voz a partir de una foto (plantilla `ugc`); anuncio sin foto para servicios (`presentador`); nombre y logo opcionales; precio opcional; pantalla de espera con las piezas del equipo; texto para publicar; enlace público con código de acceso |
-| Respaldo | Plantilla `producto`: video hecho solo con la foto, sin personaje. Se usa si el camino con personaje falla o si el vendedor pide que no salga nadie |
-| Apagado | El personaje sosteniendo el artículo: 0 de 9 pasaron la revisión de fidelidad |
-| Sin probar o por confirmar | Paneles dentro de Deska; «Cambiar algo» con el anuncio de personaje; logo en Safari de iOS; instalación como app |
-| Ruta | Música; más formatos de anuncio; plantillas basadas en anuncios con buen desempeño; cobro; disco persistente en producción |
-
-## De dónde sale cada afirmación
-
-| Afirmación | Fuente | Nota |
+| Dato | Fuente | Estado |
 |---|---|---|
-| Video de unos 10 segundos | `src/presenter.mjs` (clip de 8 s), `src/ugc-render.mjs` (cierre de ~2.5 s) | — |
-| «En unos 3 minutos» | Texto de la web (`web/index.html`); lotes del 11-dic: 121–145 s y 144–203 s (`docs/proceso-ia.md`) | Una prueba en producción tardó 451 s por competir por cuota con un lote local. Si el jurado prueba a la vez que corre otra cosa, tardará más. |
-| El revisor de datos regresa el guion | `src/presenter.mjs` → `writeScript` | Un reintento; si insiste, se recorta o se usa el respaldo. |
-| El revisor de la grabación descarta la toma | `src/presenter.mjs` → `reviewClip`, `acting` | Compara cifras y coincidencia de palabras con el guion, y mira 3 cuadros. No decir que detecta tartamudeos: ese cálculo existe pero la decisión no lo usa todavía. |
-| 0 de 9 | `docs/proceso-ia.md`, fila 11-dic 16:20 | Pruebas propias del 11-dic. |
-| 4 de 6 a la primera, 2 al repetir | `docs/proceso-ia.md`, fila 11-dic 19:00 | Fallos: uno por cuota (429) y uno por una palabra tartamudeada. |
-| US$0.60 a 0.65 | `docs/proceso-ia.md`, filas 11-dic 16:45 y 17:10 | Estimado con precio de lista; no leído de Billing. Mantener «estimado». |
-| Usuaria de prueba | `docs/proceso-ia.md` | Es un agente (`vendedor-real`), no una persona. La frase «agents de Claude Code: …» lo deja dicho; no quitar ese contexto. |
-| Cinco acciones en Deska | `deska/README.md` | Sin probar dentro de Deska. |
+| Video de unos 10 s, voz, etiqueta «Personaje creado con IA», foto sin redibujar | `README.md`, `src/presenter.mjs`, `src/ugc-render.mjs`, `web/app.js` | Verificado en el repo |
+| Regla sin modelo para cifras; revisor de la grabación | `src/agent.mjs` (`checkFacts`), `src/presenter.mjs` (`reviewClip`) | Verificado |
+| 2–3 min, ~US$0.65, 129 s, 1:41, 23 s en iPhone | Dato del coordinador (12-dic) | En el repo constan 121–203 s y US$0.60–0.65 estimados (`docs/proceso-ia.md`, 11-dic); los datos del video no son verificables en el repo |
+| Tomas de interfaz = repetición acelerada de una corrida real | Dato del coordinador (12-dic) | Se dice tal cual |
+| Dos paneles v0.2.0, 5 acciones | `deska/*/panel.json`, `deska/README.md` | Verificado |
+| Enviados al Marketplace; llamadas por MCP desde un agente | Dato del coordinador | Sin constancia en `docs/proceso-ia.md` |
+| Seis subagentes | `.claude/agents/` (6 archivos) | Verificado |
+
+## Qué no se dice
+
+- Que los paneles estén publicados o instalables desde el Marketplace: están en revisión.
+- Que las plantillas salgan de anuncios con mejor desempeño: es ruta.
+- Que trae música, que el personaje sostiene el producto o que se instala como app.
+- Que las tomas de interfaz sean grabación en tiempo real: son repetición acelerada, y el bloque «Sobre este video» lo dice.

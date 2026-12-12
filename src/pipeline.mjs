@@ -175,7 +175,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
   if (problems.length && !planOverride) {
     rechazos = problems.length;
     log('  cifras no confirmadas: ' + problems.map((x) => x.number).join(', '));
-    nota(state, 'hechos', `Rechacé el plan: usaba cifras que el vendedor no dio (${problems.map((x) => x.number).join(', ')}). Se lo regresé al director.`, 'Un dato inventado en un anuncio es un reclamo seguro.', { ok: false });
+    nota(state, 'hechos', `Rechacé el plan: usaba cifras que el vendedor no dio (${problems.map((x) => x.number).join(', ')}). Se lo regresé al director.`, 'Un dato inventado en un anuncio es un reclamo seguro.', { ok: false, ver: { veredicto: 'rechazado', revisa: 'director' } });
     log('Revisando que no haya datos inventados…');
     p = await makePlan({ sellerText: dicho, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
     problems = checkFacts(p.data, facts, numOpts);
@@ -204,7 +204,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
       let uns = await review('verificador de afirmaciones');
       claims.checked = true; claims.first = uns;
       if (uns.length && !planOverride) {
-        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo, especificación, envíos o entrega): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
+        nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo, especificación, envíos o entrega): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false, ver: { veredicto: 'rechazado', revisa: 'director' } });
         const p2 = await makePlan({ sellerText: dicho, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo, especificaciones, envíos, entrega, pago o garantía: ${lista(uns)})`] });
         state.trace.push({ ...p2.meta, label: 'director (corrección de afirmaciones)', cost_usd: llmCost(p2.meta) });
         const numbers2 = checkFacts(p2.data, facts, numOpts);

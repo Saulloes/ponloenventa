@@ -1,98 +1,93 @@
-# Textos para el formulario de entrega — Ponlo en venta
+# Formulario de entrega — Ponlo en venta (Deskathon 2026)
 
-Escrito el 11-dic-2026 (noche). Sustituye a `docs/pitch/descripcion-entrega.md` para llenar el formulario.
+Reescrito el 12-dic-2026. Sustituye a la versión del 11-dic (tenía «141 pruebas», `plantilla_anuncio`, `[CÓDIGO]` y «sin probar»).
 
-- Cada campo trae dos opciones: **A, directa-llana** y **B, directa-técnica**. Se pega una.
-- Los conteos incluyen espacios y signos. Están hechos a mano, palabra por palabra, porque este agente no puede correr comandos: el contador del formulario manda. Todos dejan margen.
-- Sin código de acceso: producción está abierta durante la evaluación (decisión de Saúl, 12-dic). Los conteos de «Cómo se usa» bajaron; volver a contar antes de pegar.
-- Los nombres y límites de los campos vienen del encargo del coordinador; el formulario de «Mi equipo» no es público. [VERIFICAR] contra el formulario real.
+- Límites: `docs/deskathon-reglas.md` no publica los campos ni sus límites (el formulario de «Mi equipo» pide sesión). Se usa 400/400/400/400/400/500, en el orden del formulario.
+- Conteos: caracteres con espacios y signos, contados a mano palabra por palabra (este agente no puede ejecutar `wc -m`). Todos dejan 14 o más de margen. Manda el contador del formulario.
+- Cada bloque «Final» se pega tal cual, en una sola línea.
 
-## 1. Qué problema resuelve y para quién (≤400)
+## Enlaces
 
-**A, llana — 316 caracteres**
+| Campo | Valor |
+|---|---|
+| Repositorio | https://github.com/Saulloes/ponloenventa |
+| Video (1:41) | [ENLACE YOUTUBE] |
+| Enlace para probarlo | https://www.ponloenventa.com |
 
-Quien tiene un negocio (velas, café, pan, clases, servicios) necesita anuncios en video para sus redes y no sabe editar ni usar IA. Ponlo en venta se lo entrega hecho: cuenta qué vende, sube una foto si tiene, y en unos 3 minutos recibe un video vertical de unos 10 segundos con voz y el texto para publicarlo.
+## 1. Qué problema resuelve y para quién (383/400)
 
-**B, técnica — 372 caracteres**
+**Final**
 
-Dueños de negocio necesitan anuncios en video y no saben editar ni escribir prompts. Ponlo en venta recibe una foto (opcional) y un texto libre, y devuelve un MP4 vertical 1080×1920 de unos 10 s con personaje ficticio con voz, la foto real sin redibujar, subtítulos, nombre y logo, y el texto para publicar. Unos 2 min y US$0.60–0.65 por video (estimado de lista).
+Dueños de negocios chicos (velas, café, pan, clases, servicios) necesitan anuncios en video para sus redes y no saben editar ni escribir prompts. Ponlo en venta recibe una foto (opcional) y un texto libre, y devuelve un MP4 vertical de unos 10 s: un personaje ficticio lo presenta con voz, la foto real va sin redibujar, con subtítulos, nombre y logo. Incluye el texto para publicar.
 
-## 2. Cómo se usa (≤400)
+**Alternativa corta, sin términos técnicos (224/400)**
 
-**A, llana — 352 caracteres** (con `[CÓDIGO]` de 8)
+Quien tiene un negocio chico necesita anuncios en video y no sabe editar ni usar IA. Cuenta qué vende, sube una foto si tiene, y en 2–3 minutos recibe un video vertical de unos 10 segundos con voz y el texto para publicarlo.
 
-1. Entra a www.ponloenventa.com. 2. Toca «Hacer mi anuncio» y elige «Con foto» o «Sin foto». 3. Cuenta qué vendes; si quieres, pon nombre y logo. 4. Espera unos 3 minutos viendo trabajar al equipo. 5. Descarga o comparte tu video y copia el texto. En el video demo se ve todo ese recorrido con una vela de un negocio real.
+## 2. Cómo se usa (380/400)
 
-**B, técnica — 364 caracteres** (con `[CÓDIGO]` de 8)
+**Final**
 
-Web (móvil o escritorio): www.ponloenventa.com. «Hacer mi anuncio» → «Con foto» o «Sin foto» → texto libre + chips (precio, horario, entrega, zona, tono), nombre y logo opcionales → pantalla con cada paso real del equipo → MP4 + texto; «Cambiar algo» rehace el video. Sin llave: npm ci && npm run start:fake. El demo graba ese flujo en producción.
+Web en www.ponloenventa.com, abierta sin código durante la evaluación (tope diario de videos). «Hacer mi anuncio» → «Con foto» o «Sin foto» → texto libre; nombre, logo, precio y tono son opcionales. No hay más preguntas. La pantalla de espera muestra cada paso del equipo. En 2–3 min: video y texto para publicar. «Cambiar algo» lo rehace. Sin llave: npm ci && npm run start:fake.
 
-## 3. Cómo usaron agentes de IA (≤400)
+## 3. Cómo usaron agentes de IA (380/400)
 
-**A, llana — 364 caracteres**
+**Final**
 
-Dentro del producto trabaja un equipo: analista, director, guionista, casting y actor hacen el anuncio, y tres revisores lo frenan si dice algo que el vendedor no dijo o si la grabación no coincide con el guion. Lo construimos con Claude Code y subagentes: un juez con la rúbrica, una usuaria simulada y un revisor antes de cada push. Registro: docs/proceso-ia.md.
+Producto: Gemini (Vertex) analiza, dirige y escribe el guion; un modelo de imagen crea al personaje; Veo 3.1 Lite lo anima con voz; FFmpeg monta. Revisores: checkFacts y checkClaims regresan el guion; reviewClip transcribe el clip y descarta la toma si no coincide. Construcción: Claude Code coordina seis subagentes (.claude/agents/); cada delegación queda en docs/proceso-ia.md.
 
-**B, técnica — 378 caracteres**
+**Alternativa, con más peso en cómo se construyó (357/400)**
 
-Producto: Gemini (Vertex) analiza, dirige y escribe; un modelo de imagen crea al personaje; Veo 3.1 Lite lo anima con voz; FFmpeg monta. Revisores entre pasos: checkFacts/checkClaims regresan el guion; reviewClip transcribe el clip y descarta la toma si no coincide. Construcción: Claude Code coordina 6 subagentes (.claude/agents/); cada delegación queda en docs/proceso-ia.md.
+Dos niveles. En el producto, un equipo hace el anuncio y tres revisores lo frenan si dice algo que el vendedor no dijo o si la grabación no coincide con el guion. Para construirlo, Claude Code coordinó seis subagentes: juez con la rúbrica, juez del lote, usuaria simulada, pipeline de video, pitch y revisor antes de cada push. Registro: docs/proceso-ia.md.
 
-## 4. Qué lo hace distinto (≤400)
+## 4. Qué lo hace distinto (367/400)
 
-**A, llana — 347 caracteres**
+**Final**
 
-No es un chat ni un generador de video suelto. Es un equipo que se revisa solo: lo que el vendedor no dijo (precio, envíos, garantía) se detiene antes de salir, y la pantalla de espera enseña cada paso y cada corrección. El producto que aparece es la foto real, sin redibujar. Y el personaje es ficticio y lo dice: presenta, no finge ser el dueño.
+La verificación es parte del producto, no del prompt. Reglas sin modelo: ninguna cifra sale si el vendedor no la dijo (npm test: 159 de 159). Revisores con modelo para compromisos y para la grabación; si fallan, se repite o no se entrega. El artículo no pasa por el modelo de video: probamos que el personaje lo sostuviera y 0 de 9 pasaron fidelidad. Va la foto real.
 
-**B, técnica — 376 caracteres**
+## 5. Qué falta (372/400)
 
-Verificación como parte del producto, no del prompt: reglas deterministas (ninguna cifra fuera de los hechos del vendedor; 141 pruebas sin modelos) más revisores con modelo; si fallan, se repite o no se entrega. El artículo no pasa por el modelo de video: probamos que el personaje lo sostuviera y 0 de 9 pasaron fidelidad, así que se usa la foto real. 3 variantes de montaje.
+**Final**
 
-[VERIFICAR] «141 pruebas»: es el número de PROJECT-STATE.md (11-dic 22:45). Hay cambios sin commit después; correr `npm test` y poner el número que salga.
+Sin música: solo se sugiere. Un formato con personaje, uno sin foto y uno de respaldo. Una sola instancia, fila en memoria: un reinicio tira los trabajos en curso. Costo estimado con precio de lista, no leído de Billing. Los revisores con modelo reducen errores, no los eliminan. Paneles de Deska en revisión, aún no instalables desde el Marketplace. Sin cobro ni cuentas.
 
-## 5. Qué falta (≤400)
+## 6. Panel de Deska (486/500)
 
-**A, llana — 372 caracteres**
+**Final**
 
-Música: el video trae voz, no música; solo la sugerimos. Solo hay un formato de anuncio con personaje (más uno sin foto y uno de respaldo). No hay cobro. Un video tarda unos 2 minutos y a veces más. Los revisores son IA revisando IA: reducen errores, no los eliminan. No lo hemos probado con dueños de negocio reales fuera del equipo, ni instalado como app en el teléfono.
+Dos community panels, enviados al Marketplace y en espera de revisión. «Ponlo en venta»: el flujo completo contra www.ponloenventa.com. «Ponlo en venta: acciones»: 5 acciones MCP locales (plan_de_anuncio, verificar_anuncio, guardar_encargo, listar_encargos, leer_encargo). Son dos porque un panel con agent no puede declarar network. Probado: un agente de Deska llamó las acciones por MCP y el panel del producto hizo un video real. Instalar: «Load a folder»; pasos en deska/README.md.
 
-[VERIFICAR] «No lo hemos probado con dueños de negocio reales fuera del equipo»: en el repo solo constan pruebas de Saúl y de agentes. Si la dueña de las velas u otra persona ya lo usó, quitar esa frase.
-
-**B, técnica — 374 caracteres**
-
-Sin música (solo se sugiere). Una sola instancia con fila en memoria: un reinicio tira los trabajos en curso. Costo estimado con precio de lista, no leído de Billing. Sincronía de la palabra resaltada en la variante «momento», sin verificar. Llamada a verificar_anuncio desde otro agente, sin probar. Paneles sin publicar en el Marketplace. Sin cobro ni cuentas de usuario.
-
-[VERIFICAR] «Llamada a verificar_anuncio desde otro agente, sin probar»: era cierto el 11-dic a las 22:45. Si se prueba y se graba para el video, borrar esa frase (y entonces el campo 6 puede decirlo como hecho).
-
-## 6. Panel de Deska (≤500)
-
-**A, llana — 462 caracteres**
-
-Son dos paneles. «Ponlo en venta» es el producto dentro de Deska: subes la foto o dices que es un servicio, escribes el encargo y recibes el video y el texto. «Ponlo en venta: acciones» le da a otros agentes cinco acciones; la principal, verificar_anuncio, revisa si un anuncio trae cifras que el vendedor no confirmó. Van separados porque Deska no deja que un panel con acciones use internet. Se instalan con «Load a folder»; los pasos están en deska/README.md.
-
-**B, técnica — 475 caracteres**
-
-Dos community panels en deska/. ponlo-en-venta: el flujo completo contra www.ponloenventa.com (network declarado, sin build). ponlo-en-venta-acciones: 5 acciones MCP locales con permiso agent y sin red: verificar_anuncio, plantilla_anuncio, guardar_encargo, listar_encargos, leer_encargo. verificar_anuncio usa la misma regla que checkFacts del producto. Otros agentes las llaman con panels_connected + panel_action. Instalación («Load a folder») y pruebas: deska/README.md.
-
-[VERIFICAR] «Otros agentes las llaman con panels_connected + panel_action»: sale de los docs de Deska y de `deska/README.md`. Probado hasta hoy: las dos carpetas cargan «Ready» en Deska Desktop 2.10.0 y `verificar_anuncio` respondió `rechazado` con «Try an action». La llamada desde un agente no está probada.
-
-[VERIFICAR] La regla del evento pide que «el README diga cómo instalarlo». El README raíz remite a `deska/README.md` en la sección «Dentro de Deska»; ahí están los pasos. Confirmar que esa sección siga en el README al entregar.
+Si el límite real fuera 400: quitar la lista entre paréntesis (queda en 401) y cambiar «Son dos porque» por «Dos porque» (queda en 397).
 
 ## De dónde sale cada afirmación
 
-| Afirmación | Fuente | Nota |
+| Afirmación | Fuente | Estado |
 |---|---|---|
-| «Unos 3 minutos» (opciones llanas) | `web/index.html` | Es lo que promete la página. |
-| «Unos 2 min» (opciones técnicas) | `docs/proceso-ia.md`, 11-dic 17:10: 121–145 s en fila | En producción hubo 133, 151 y 451 s (esta última compitiendo por cuota). |
-| US$0.60–0.65 | `docs/proceso-ia.md`, 11-dic 16:45 y 17:10 | Estimado con precio de lista. |
-| MP4 1080×1920, unos 10 s, voz, foto sin redibujar, subtítulos, nombre y logo | README, `src/presenter.mjs`, `src/ugc-render.mjs` | — |
-| Botones «Hacer mi anuncio», «Con foto», «Sin foto», «Cambiar algo» y chips | `web/index.html`, `web/app.js` | — |
-| «Cambiar algo» rehace el video | `docs/proceso-ia.md`, 11-dic 19:25 | Probado en producción sobre un video sin foto. |
-| Tres revisores | `server/index.mjs` (`EQUIPOS.ugc`): Revisor de datos, Revisor de la grabación, Revisor de tu artículo | En el anuncio con personaje, el tercero confirma que la foto va tal cual y repite la revisión de cifras sobre lo dibujado; no compara con modelo. |
-| `checkFacts`, `checkClaims`, `reviewClip` | `src/agent.mjs`, `src/presenter.mjs` | — |
-| 6 subagentes | `.claude/agents/`: deskathon-judge, vendedor-real, video-pipeline, pitch-demo, release-reviewer, juez-lote | — |
-| 0 de 9 | `docs/proceso-ia.md`, 11-dic 16:20 | Pruebas propias. |
-| 3 variantes de montaje | `src/ugc-render.mjs`, README | `tarjeta`, `dividida`, `momento`. |
-| Una sola instancia, fila en memoria | README, «Limitaciones conocidas» | — |
-| 5 acciones y sus nombres | `deska/ponlo-en-venta-acciones/panel.json` | — |
-| Misma regla que `checkFacts` | `deska/README.md` | El validador `scripts/check-deska.mjs` compara ambos. |
-| Panel con `agent` no puede declarar `network` | `docs/deskathon-reglas.md` | — |
+| MP4 vertical 1080×1920, unos 10 s, voz, foto sin redibujar, subtítulos, nombre y logo | `README.md` («Qué entrega»), `src/presenter.mjs`, `src/ugc-render.mjs` | Verificado en el repo |
+| Botones «Hacer mi anuncio», «Con foto», «Sin foto», «Cambiar algo»; chips de tono; precio opcional | `web/index.html`, `web/app.js` | Verificado |
+| Abierta sin código, con tope diario | `PROJECT-STATE.md` (12-dic 00:10); `server/index.mjs` (`PEV_MAX_JOBS_PER_DAY`, 40 por defecto; `PEV_MAX_JOBS_IP`) | El valor configurado en producción no se lee desde el repo; por eso el campo no dice el número |
+| «Cambiar algo» rehace el video | `docs/proceso-ia.md`, 11-dic 19:25 | Probado en producción sobre un video sin foto (133 s) |
+| 2–3 min por video | Dato del coordinador (12-dic). En el repo: 121–145 s y 144–203 s en lotes; la web dice «unos 3 minutos» | Coherente |
+| `checkFacts`, `checkClaims`, `reviewClip` | `src/agent.mjs`, `src/presenter.mjs`; tabla de agentes del README | Verificado |
+| Cifras: regla sin modelo. Compromisos: revisor con modelo | `README.md` → «Qué se comprueba y cómo», secciones 1 y 2 | Verificado; por eso el campo 4 los separa |
+| Seis subagentes | `.claude/agents/`: deskathon-judge, juez-lote, pitch-demo, release-reviewer, vendedor-real, video-pipeline | Verificado (6 archivos) |
+| `npm test` 159 de 159 | Dato del coordinador (12-dic) | No ejecutado aquí. Ver «Falta que Saúl confirme» |
+| 0 de 9 pasaron fidelidad | `docs/proceso-ia.md`, 11-dic 16:20 | Verificado |
+| Una sola instancia, fila en memoria; costo no leído de Billing | `README.md` → «Limitaciones conocidas» | Verificado |
+| 5 acciones y sus nombres; paneles v0.2.0; `agent` sin `network` | `deska/ponlo-en-venta-acciones/panel.json`, `deska/ponlo-en-venta/panel.json`, `docs/deskathon-reglas.md` | Verificado |
+| Enviados al Marketplace, en espera de revisión | Dato del coordinador; `PROJECT-STATE.md` dice «se envían a revisión» | Sin constancia del envío en el repo |
+| Un agente de Deska llamó las acciones por MCP y el panel hizo un video real | Dato del coordinador (12-dic) | Sin fila en `docs/proceso-ia.md` |
+
+## Falta que Saúl confirme
+
+1. **Campos y límites reales del formulario.** No son públicos. Si un campo se llama distinto o tiene otro límite, hay que ajustar.
+2. **`npm test` 159 de 159.** No lo pude ejecutar. Un conteo estático de `test(` en `test/*.test.mjs` da 158; puede haber una prueba declarada de otra forma. Correr `npm test` y poner en el campo 4 el número que salga.
+3. **Envío al Marketplace.** En el repo solo consta «se envían a revisión». Si el envío no se hizo, cambiar en los campos 5 y 6 la frase de la revisión por «se instalan con Load a folder».
+4. **Llamada MCP desde un agente y video real desde el panel.** No está en `docs/proceso-ia.md` (la última fila es del 11-dic 23:20). Conviene agregar la fila: el jurado puede buscarla.
+5. **README desfasado en tres puntos** (este agente solo escribe en `docs/pitch/`): el README raíz dice «Paneles de Deska: … falta la prueba real con Load a folder» y «el despliegue actual no tiene disco persistente» (contradice el volumen persistente de `PROJECT-STATE.md` y la sección de datos del propio README); `deska/README.md` dice que las capturas «no están en el repo» y `screenshots/` ya existe.
+6. **Regla del +10: «se muestra en el video».** Confirmar que el corte final de 1:41 enseña el panel dentro de Deska y la llamada del agente.
+7. **Enlace de YouTube**, y que se vea sin cuenta (público o no listado, no privado).
+8. **Tope diario en producción.** El código usa 40 por defecto; no se leyó la variable del servidor. Los textos no dicen el número.
+9. **Prueba con dueños de negocio fuera del equipo.** No consta en el repo y el campo 5 no lo menciona. Si se quiere decir como pendiente: «Sin probar con dueños de negocio fuera del equipo.» suma 51 y el campo 5 pasaría de 400; habría que quitar otra frase.
+10. `docs/pitch/guion-demo.md` sigue con la toma 8 del rechazo y 1:54; no se tocó porque el video ya está montado.

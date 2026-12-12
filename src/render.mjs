@@ -257,7 +257,7 @@ export function drawnTexts(plan, mode) {
 }
 
 function textLayers(scene, plan, st) {
-  const accent = plan.accent_color;
+  const accent = safeHex(plan.accent_color);
   const L = [];
   const tx = sceneTexts(scene, plan);
   const title = tx.title ?? tx.call ?? '', sub = tx.sub ?? '';
@@ -396,7 +396,7 @@ export async function render({ plan, analysis, cutoutInfo, workDir, outPath, pla
   const st = STYLES[plan.background_style] || STYLES.warm_studio;
   const bgPath = path.join(workDir, 'bg.png');
   if (plate) await makePlateBackground(plate, bgPath); // mismo ambiente, suave, para las escenas con texto
-  else await makeBackground(plan.background_style in STYLES ? plan.background_style : 'warm_studio', plan.accent_color, bgPath);
+  else await makeBackground(plan.background_style in STYLES ? plan.background_style : 'warm_studio', safeHex(plan.accent_color), bgPath);
   const meta = await sharp(cutoutInfo.path).metadata();
   const refined = await refineCutout(cutoutInfo.path); // borde limpio + niveles; mismos píxeles de la foto
   const ctx = { dir: workDir, plan, st, bgPath, plate, plateFrame: bgPath.replace(/\.png$/, '_plate.jpg'), item0: refined.buf, base: refined.base, cutoutPath: cutoutInfo.path, cut: cutoutInfo.bbox, src: cutoutInfo.source, nativeW: meta.width, regions: analysis.detail_regions };
@@ -422,6 +422,8 @@ const SF = 24; // Veo entrega 24 cuadros/s: se conserva para que el movimiento d
 const DEFS = `<defs><filter id="sh" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feGaussianBlur in="SourceAlpha" stdDeviation="7"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
 const shadowed = (inner) => `${DEFS}<g filter="url(#sh)">${inner}</g>`;
 const vgrad = (id, y0, y1, a0, a1) => `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y0}" x2="0" y2="${y1}"><stop offset="0" stop-color="#000" stop-opacity="${a0}"/><stop offset="1" stop-color="#000" stop-opacity="${a1}"/></linearGradient></defs>`;
+// El color lo propone un modelo y acaba dentro de un SVG: solo pasa si es un hex de 6 dígitos.
+const safeHex = (hex) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#f59e0b');
 // Un acento demasiado oscuro no se ve sobre fondo oscuro: se aclara lo justo.
 function brightAccent(hex) {
   if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return '#f59e0b';

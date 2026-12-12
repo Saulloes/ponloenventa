@@ -86,7 +86,7 @@ npm run demo:fake    # → out/raquetas-simulado/video.mp4 (~2 min)
 npm run start:fake   # la web en http://localhost:8787 con un resultado de ejemplo
 ```
 - `npm run demo:fake`: el analista y el director están **grabados** (`samples/raquetas/simulado.json`, escrito a mano, lo dice el propio archivo); el recorte local, el verificador de cifras, el render y la medición de fidelidad son los de verdad. No muestra la foto de estudio ni Veo: eso solo existe con modelos.
-- `npm run start:fake`: recorre la interfaz completa; el video que entrega es un ejemplo del repo (`web/ejemplos/velas.mp4`), no uno hecho con tu foto, y el resultado lo dice.
+- `npm run start:fake`: recorre la interfaz completa; el video que entrega es un ejemplo del repo (`web/ejemplos/neg-vela.mp4` con foto, `neg-ingles.mp4` sin foto), no uno hecho con tu foto, y el resultado lo dice.
 
 Con modelos (cuesta y necesita llave; ver `.env.example`):
 ```bash
@@ -124,7 +124,7 @@ Estas decisiones se evalúan con el lote (`npm run eval -- --tag nombre`, cuesta
 CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-secrets` en cada push a `main`.
 
 ### 3. Limitaciones conocidas
-- **Tope diario de videos**: se guarda en `DATA_DIR/cuota.json` y sobrevive a un reinicio del proceso, pero el despliegue actual no tiene disco persistente: en cada despliegue la cuenta vuelve a cero (y los trabajos guardados se pierden). El límite duro de gasto es el presupuesto del proveedor, no este contador. `/api/health` lo dice.
+- **Tope diario de videos**: se guarda en `DATA_DIR/cuota.json`, en el volumen persistente del despliegue, y sobrevive a reinicios y despliegues. El límite duro de gasto es el presupuesto del proveedor, no este contador. `/api/health` lo dice.
 - **Cancelación**: es cooperativa. Se cortan peticiones, esperas y procesos de FFmpeg; el recorte local (ONNX) y cada paso de `sharp` terminan su paso antes de parar. Si un trabajo vencido no para en `PEV_ABORT_GRACE_MS`, su cupo se suelta y queda en la bitácora del servidor.
 - **Veo**: una generación ya aceptada no se cancela en el proveedor (no tenemos un método verificado); se deja de esperar y se anota como posible cobro, con el nombre de la operación.
 - **Una sola instancia**: la fila de trabajos vive en memoria; un reinicio deja los trabajos en curso como error («vuelve a intentarlo»).
@@ -132,7 +132,8 @@ CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-se
 - **Piezas de un conjunto**: una pieza separada cuenta si mide al menos 3 % del área de la mayor. Dos piezas que se tocan en una imagen y no en la otra se cuentan distinto y mandan el video a un camino de respaldo (más seguro, menos vistoso). Aún no está medido en un lote con modelos cuántos casos caen ahí.
 - **Cuadro final en la evaluación**: comprueba tamaño y que hay un rótulo en la zona del precio; no lee el texto (no hay OCR). Lo que dice el rótulo se comprueba contra los textos que el renderer dibuja.
 - **Dependencias**: `npm audit --omit=dev` reporta avisos altos en dependencias transitivas del recortador (`@imgly/background-removal-node`: `tar`, `zod`, `lodash` y su copia de `sharp`); no hay versión corregida del paquete y no se forzaron actualizaciones. El recortador solo procesa la foto ya normalizada por el servidor.
-- **Paneles de Deska**: `check-deska` valida reglas locales; falta la prueba real con «Load a folder».
+- **Paneles de Deska**: cargados con «Load a folder» en Deska Desktop 2.10.0; un agente (Claude Code, Sonnet) llamó `panel_action` y guardó un encargo, y el panel del producto hizo un video contra producción (123 s). Enviados al Marketplace (v0.2.0), en revisión: todavía no se instalan desde ahí. Sin probar en versiones anteriores ni con Codex o Cursor.
+- **`verificar_anuncio` (panel de acciones)**: solo compara dígitos. Un número del texto pasa si ese mismo número aparece en algún hecho; no lee números escritos con letra, ni a qué se refiere la cifra, ni compromisos (envíos, garantía). Esos los revisa el servidor al hacer el video.
 
 ## Material de prueba
 `samples/raquetas/foto.jpg`: «Wilson tennis rackets Clash 100 and Blade 98», por Jjanhone,
@@ -173,7 +174,19 @@ El vendedor y el precio del caso son ficticios.
 `npm run eval -- --tag nombre` (con modelos: cuesta y necesita llave) corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, dictamen de hechos y de fidelidad, precio en los textos que el video dibuja, cuadro final, tiempo y costo estimado). Termina con código 1 si algún caso no pasa. `--compare A B` compara dos corridas. `npm run eval:fake` no llama al motor: copia a todos los casos un resultado ya hecho (`PEV_EVAL_FAKE_DIR`, por ejemplo `out/raquetas-simulado` después de `npm run demo:fake`) y solo valida hojas, reporte y reglas. Los reportes versionados (r1, r2) son anteriores a estas reglas más estrictas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
 
 ## Dentro de Deska
-Dos community panels en `deska/` (el producto y sus acciones para otros agentes). Instalación y pruebas: `deska/README.md`. Validación local: `node scripts/check-deska.mjs`.
+Dos community panels en `deska/`, sin build ni dependencias (la carpeta es el panel):
+
+- **`deska/ponlo-en-venta/`** — el producto como panel. Envía tu texto y tu foto a `www.ponloenventa.com`; el video se genera ahí (Gemini y Veo en Vertex) y el panel lo muestra y lo descarga. Nada corre en local.
+- **`deska/ponlo-en-venta-acciones/`** — cinco acciones para los agentes de Deska (`plan_de_anuncio`, `verificar_anuncio`, `guardar_encargo`, `listar_encargos`, `leer_encargo`). El agente pide el plan, revisa las cifras del encargo contra lo que dijo el vendedor y lo guarda en el panel; la persona lo copia al panel del producto. Todo local, sin red. Probado con Claude Code; Codex y Cursor sin probar.
+
+Cargarlos (probado en Deska Desktop 2.10.0):
+
+1. **Marketplace › Yours › My panels › Create a panel**.
+2. **Load a folder** y elige `deska/ponlo-en-venta-acciones` (la carpeta que contiene `panel.json`). Repite con `deska/ponlo-en-venta`.
+3. Cada carpeta queda en «Loaded folders» marcada **Ready**. Ábrelos desde **Add panel**.
+4. En una tarea local y supervisada, pídele a tu agente: «Prepárame un anuncio con Ponlo en venta…». Deska pide aprobar las llamadas a `panel_action`.
+
+Detalle, límites y pruebas de cada acción: `deska/README.md`. Validación local: `node scripts/check-deska.mjs`. El servicio está abierto sin código durante la evaluación, con tope de 40 videos al día.
 
 ## Datos, registro de uso y seguridad
 

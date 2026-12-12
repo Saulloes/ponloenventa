@@ -452,11 +452,11 @@
     $('lista-pasos').textContent = ''; $('equipo').textContent = ''; show($('t-piezas'), false);
     $('paso-actual-txt').textContent = 'En un momento empezamos…';
     show($('paso-actual'));
-    estado.inicio = Date.now();
+    estado.inicio = Date.now(); estado.enCola = false;
     pintarReloj(0);
     vista('v-trabajando', { foco: !retomando });
     clearInterval(estado.reloj);
-    estado.reloj = setInterval(() => pintarReloj(Math.round((Date.now() - estado.inicio) / 1000)), 1000);
+    estado.reloj = setInterval(() => pintarReloj(estado.enCola ? 0 : Math.round((Date.now() - estado.inicio) / 1000)), 1000);
     navigator.wakeLock?.request('screen').then((w) => { estado.wake = w; }).catch(() => {});
     consultar();
   }
@@ -465,7 +465,7 @@
     const pct = Math.min(95, Math.round((1 - Math.exp(-seg / 70)) * 100));
     $('avance-relleno').style.width = pct + '%';
     $('avance').setAttribute('aria-valuenow', String(pct));
-    $('tiempo').textContent = `Llevamos ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+    $('tiempo').textContent = estado.enCola ? 'En fila' : `Llevamos ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
     $('p-espera').textContent = estado.buscando ? 'No hay conexión para mostrártelo. En cuanto vuelva la señal, aparece aquí.'
       : seg > 240 ? 'Está tardando más de lo normal. Seguimos; no cierres esta pantalla.'
       : 'Tarda unos 3 minutos. Deja esta pantalla abierta.';
@@ -599,7 +599,8 @@
     estado.version = job.version || 0; estado.conFoto = job.con_foto !== false;
     if (estado.buscando) { estado.buscando = false; $('t-trabajando').textContent = 'Ya estamos haciendo tu video'; show($('equipo-cabeza')); show($('leyenda')); }
     if (job.status === 'trabajando' && typeof job.segundos === 'number') estado.inicio = Date.now() - job.segundos * 1000;
-    if (job.status === 'en_cola') estado.inicio = Date.now();
+    estado.enCola = job.status === 'en_cola'; // en fila el reloj no corre: empieza cuando nos toca
+    if (estado.enCola) { estado.inicio = Date.now(); pintarReloj(0); }
     pintarPasos(job);
     if (job.status === 'en_cola' || job.status === 'trabajando') { estado.timer = setTimeout(consultar, 2000); return; }
     if (job.status === 'listo') return terminar('listo', job);
