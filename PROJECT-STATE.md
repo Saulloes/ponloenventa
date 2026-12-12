@@ -156,5 +156,5 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Cliente ideal: negocios chicos y emprendedores (ver AGENTS.md). Precio opcional en el anuncio.
 - Plantillas: `ugc` (default con foto), `presentador` (sin foto), `producto` (respaldo). Veo 3.1 Lite; ~US$0.62 y ~2–2.5 min por video (6 de 6 en fila; en paralelo la cuota de imagen falla).
 - Web: pantalla de espera con el equipo y sus piezas, «sin foto» encendido, bloque «Tu negocio» (nombre y logo). 108/108 pruebas.
-- Pendiente: ejemplos de negocios en la portada y copy nuevo; prueba real de «Cambiar algo» con UGC; decisión «tenemos/nuestro» cuando hay negocio; volumen en Railway; juez; descripción; panel Deska; video demo (se graba con la herramienta real).
+- Hecho 19:10: portada con 5 ejemplos de negocios y antes/después con la vela real. Pendiente: prueba real de «Cambiar algo» con UGC; decisión «tenemos/nuestro» cuando hay negocio; volumen en Railway; juez; descripción; panel Deska; video demo (se graba con la herramienta real).
 - No verificado: recorrido con motor real por el servidor antes del despliegue de las 18:15 (se prueba en producción); Safari iOS para el logo.

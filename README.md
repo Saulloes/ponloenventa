@@ -121,6 +121,7 @@ CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-se
 
 ## Material de prueba
 `samples/raquetas/foto.jpg`: «Wilson tennis rackets Clash 100 and Blade 98», por Jjanhone,
+- `web/ejemplos/neg-*`: ejemplos de la portada. La vela es de un negocio real (Espíritu Creative Art) que autorizó usar su foto, nombre y logo. Los demás negocios (Café Tres Cumbres, Barro Lento, Horno Nube, Miss Karla, Estudio Violeta) son ficticios: foto y logo generados con `gemini-3-pro-image`; los videos salieron del pipeline (`scripts/ugc.mjs`).
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0), vía Wikimedia Commons.
 El vendedor y el precio del caso son ficticios.
 

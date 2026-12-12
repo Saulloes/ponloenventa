@@ -395,3 +395,5 @@ details.bitacora > :not(summary) { margin-top: 14px; }
 h1[tabindex="-1"]:focus, h1[tabindex="-1"]:focus-visible { outline: none; }
 body.avanzado #btn-cambiar-foto { display: none; }
 body.avanzado .burbuja.yo > img { width: 64px; height: 64px; padding: 5px; }
+
+.nota-ejemplos { margin: 18px auto 0; max-width: 62ch; text-align: center; font-size: .9rem; color: #555; }
