@@ -2,11 +2,17 @@
 
 **Toma una foto, di qué vendes, y recibe un video listo para publicar.**
 
-Para quien quiere vender algo que ya tiene en casa (unas raquetas, una bici, una licuadora)
-en Facebook Marketplace o WhatsApp y no sabe de diseño, edición ni prompts.
+Para dueños de negocios chicos y emprendedores (velas, café, repostería, clases, servicios)
+que quieren hacer sus propios anuncios para Facebook o WhatsApp y no saben de diseño, edición ni prompts.
+
+**Desde el 11-dic** el anuncio por defecto es un video con un personaje ficticio que presenta el producto a cámara
+(plantilla `ugc`: guionista → revisor de datos → casting → actor → revisor de la grabación → editor), con la foto real
+del artículo en pantalla y el nombre y logo del negocio. Sin foto (servicios) se usa la plantilla `presentador`.
+La plantilla anterior (`producto`, descrita abajo) queda como respaldo si el personaje falla. El revisor de la grabación
+transcribe lo que dijo el personaje y lo compara con el guion: si una cifra cambió, el clip se descarta.
 
 ## Los agentes y cómo se pasan el trabajo
-**Pruébalo desde el celular:** https://www.ponloenventa.com (pide un código de acceso, que va en la entrega del Deskathon; el video tarda de 3 a 5 minutos).
+**Pruébalo desde el celular:** https://www.ponloenventa.com (pide un código de acceso, que va en la entrega del Deskathon; el video tarda unos 3 minutos).
 
 No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo.
 Cada uno deja una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
@@ -140,8 +146,8 @@ El vendedor y el precio del caso son ficticios.
 `samples/velas/`: fotos reales de una vendedora de velas, usadas con su autorización.
 
 ## Usarlo como producto (web para celular)
-- `npm start` levanta el servidor (`server/index.mjs`) y la web (`web/`): «Toma la foto» → «Cuéntame qué vendes» → «Tu video está listo».
-- `npm run start:fake` hace lo mismo sin llamar a ningún modelo, para ver la interfaz (reproduce un resultado guardado en `out/vela-3` si existe; en un clon limpio, un ejemplo del repo).
+- `npm start` levanta el servidor (`server/index.mjs`) y la web (`web/`): «Toma la foto» → «Cuéntanos qué vendes» → «Tu video está listo».
+- `npm run start:fake` hace lo mismo sin llamar a ningún modelo, para ver la interfaz (reproduce un ejemplo del repo con piezas simuladas).
 - Variables en `.env.example`. En un servidor la llave llega por `VERTEX_API_KEY`; hay `Dockerfile` y `railway.json`.
 - Todo pasa por `runJob` (`src/job.mjs`): la web, el lote de pruebas y los scripts usan el mismo motor.
 

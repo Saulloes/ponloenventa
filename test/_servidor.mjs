@@ -32,9 +32,10 @@ export async function resultadoSimulado() {
   return { base, foto };
 }
 
+// `base`: carpeta de un resultado guardado (PEV_FAKE_DIR). Sin ella, el servidor reproduce su ejemplo de la plantilla con personaje.
 export async function levantar(base, extra = {}) {
   const port = await puertoLibre(), data = await mkdtemp(path.join(os.tmpdir(), 'pev-datos-'));
-  const env = { PATH: process.env.PATH, PORT: String(port), DATA_DIR: data, PEV_FAKE: '1', PEV_FAKE_DIR: base, PEV_FAKE_MS: '800', PEV_MAX_JOBS_PER_DAY: '500', PEV_CONCURRENCY: '4', ...extra };
+  const env = { PATH: process.env.PATH, PORT: String(port), DATA_DIR: data, PEV_FAKE: '1', ...(base ? { PEV_FAKE_DIR: base } : {}), PEV_FAKE_MS: '800', PEV_MAX_JOBS_PER_DAY: '500', PEV_CONCURRENCY: '4', ...extra };
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.mjs')], { env, stdio: 'ignore' });
   const s = { url: `http://127.0.0.1:${port}`, data, proc, port };
   for (let i = 0; i < 100; i++) { try { if ((await fetch(s.url + '/api/health')).ok) return s; } catch { /* aún no escucha */ } await espera(100); }

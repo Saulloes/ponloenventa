@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'web', 'app.js'), DESKA = path.join(ROOT, 'deska', 'ponlo-en-venta', 'app.js');
 
 // ---------- respuestas reales del servidor ----------
-let S, REAL; // REAL = { creado: {id, token}, trabajando: {...con pasos}, listo: {...}, cambio: {id} }
+let S, S2, REAL, UGC; // REAL = { creado: {id, token}, trabajando: {...con pasos}, listo: {...} }; UGC = lo mismo con el ejemplo de la plantilla con personaje
 before(async () => {
   const { base, foto } = await resultadoSimulado();
   S = await levantar(base);
@@ -29,8 +29,20 @@ before(async () => {
   }
   assert.ok(trabajando && listo, 'capturé un estado a medias y el final');
   REAL = { creado, trabajando, listo };
+  // Segundo servidor, sin resultado guardado: reproduce el ejemplo con personaje (guion, cara, veredictos y un rechazo).
+  S2 = await levantar(null, { PEV_FAKE_MS: '2500' });
+  const c2 = await (await fetch(S2.url + '/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto: 'Vendo esta vela en $300', foto }) })).json();
+  let t2, l2;
+  for (let i = 0; i < 300 && !l2; i++) {
+    const j = await (await fetch(`${S2.url}/api/jobs/${c2.id}`)).json();
+    if (!t2 && j.status === 'trabajando' && j.pasos.some((p) => p.imagen) && j.pasos.some((p) => p.comparacion)) t2 = j;
+    if (j.status === 'listo') l2 = j;
+    await espera(40);
+  }
+  assert.ok(t2 && l2, 'capturé el ejemplo con personaje a medias y al final');
+  UGC = { creado: c2, trabajando: t2, listo: l2 };
 });
-after(() => S?.proc.kill('SIGKILL'));
+after(() => { S?.proc.kill('SIGKILL'); S2?.proc.kill('SIGKILL'); });
 
 test('contrato: `pasos` del servidor trae tipo/nombre/titulo/ok (y detalle o texto según el caso)', () => {
   const notas = REAL.trabajando.pasos.filter((p) => p.tipo === 'nota'), pasos = REAL.trabajando.pasos.filter((p) => p.tipo === 'paso');
@@ -47,13 +59,13 @@ function almacenLocal(inicial = {}) {
   const m = new Map(Object.entries(inicial));
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
 }
-async function abrirWeb({ guardado = {}, rutas }) {
+async function abrirWeb({ guardado = {}, rutas, extra = {}, almacen }) {
   const dom = crearDom(), red = crearRed({ 'GET /api/health': () => ({ status: 200, body: { ok: true, requiere_codigo: false } }), ...rutas });
-  const localStorage = almacenLocal(guardado);
+  const localStorage = almacen || almacenLocal(guardado);
   const window = { scrollTo() {}, scrollY: 0, addEventListener() {}, confirm: () => true, open() {} };
   const navigator = {}, history = {}, location = { protocol: 'http:' };
   class FormData { constructor() { this.campos = {}; } append(k, v) { this.campos[k] = v; } }
-  ejecutarPagina(WEB, { document: dom.document, window, localStorage, navigator, history, location, fetch: red.fetch, ...dom.relojes, FormData, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, Event: class {}, File: class {}, createImageBitmap: undefined });
+  ejecutarPagina(WEB, { document: dom.document, window, localStorage, navigator, history, location, fetch: red.fetch, ...dom.relojes, FormData, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, Event: class {}, File: class {}, createImageBitmap: undefined, ...extra });
   await dom.asentar();
   return { ...dom, red, localStorage };
 }
@@ -68,6 +80,143 @@ test('web: pinta las notas del servidor con nombre, título y detalle, y el paso
   notas.forEach((n, i) => { assert.ok(lis[i].textContent.includes(n.nombre) && lis[i].textContent.includes(n.titulo)); if (n.detalle) assert.ok(lis[i].textContent.includes(n.detalle)); });
   const ultimo = REAL.trabajando.pasos.at(-1);
   if (ultimo.tipo === 'paso') assert.equal(w.$('paso-actual-txt').textContent, ultimo.texto);
+});
+
+// Todos los elementos bajo uno dado (el DOM de prueba no tiene querySelector de verdad).
+const bajo = (e) => e.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...bajo(c)]));
+
+test('web: la pantalla de espera pinta al equipo con su estado, el guion, la cara del personaje y el rechazo como algo bueno', async () => {
+  const { id, token } = UGC.creado, job = UGC.trabajando;
+  const w = await abrirWeb({ guardado: { 'pev.job': id, 'pev.token': `${id}:${token}` }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: job }), 'GET /files/[a-f0-9]+/vista/comparacion-\\d\\.jpg': () => ({ status: 200 }) } });
+  assert.deepEqual(visible(w), ['v-trabajando']);
+  const notas = job.pasos.filter((p) => p.tipo === 'nota'), lis = w.$('lista-pasos').children;
+  assert.equal(lis.length, notas.length, 'una entrada por nota, en orden');
+  // Equipo: todos los previstos, cada quien con su estado.
+  const equipo = w.$('equipo').children;
+  assert.deepEqual(equipo.map((li) => li.children[1].textContent), job.equipo.map((m) => m.nombre));
+  const estadoDe = (nombre) => equipo.find((li) => li.children[1].textContent === nombre);
+  assert.match(estadoDe('Analista').className, /es-listo/);
+  assert.match(estadoDe('Analista').textContent, /listo/);
+  assert.ok(equipo.some((li) => /es-esperando|es-trabajando/.test(li.className)), 'a medio trabajo alguien sigue esperando o trabajando');
+  assert.match(w.$('equipo-resumen').textContent, new RegExp(`Somos ${job.equipo.length} ayudantes`));
+  // Guion como cita.
+  const iG = notas.findIndex((n) => n.guion), cita = bajo(lis[iG]).find((e) => e.tag === 'blockquote');
+  assert.equal(cita.textContent, `«${notas[iG].guion}»`);
+  // Cara del personaje, con su etiqueta.
+  const iC = notas.findIndex((n) => n.imagen), img = bajo(lis[iC]).find((e) => e.tag === 'img');
+  assert.equal(img.src, notas[iC].imagen);
+  assert.ok(lis[iC].textContent.includes('Personaje creado con IA'));
+  // Veredictos: palomita con a quién revisó; el rechazo se cuenta como algo bueno y pide su comparación con la llave del dueño.
+  const iP = notas.findIndex((n) => n.veredicto === 'pasa');
+  assert.ok(lis[iP].textContent.includes('Pasa la revisión') && lis[iP].textContent.includes(notas[iP].revisa));
+  const iR = notas.findIndex((n) => n.veredicto === 'rechazado');
+  assert.match(lis[iR].className, /v-rechazado/);
+  assert.ok(lis[iR].textContent.includes('Rechazamos este intento porque cambiaba tu artículo; usamos tu foto real.'));
+  assert.equal(lis[iR].children[0].textContent, '✕');
+  const pedida = w.red.llamadas.find((x) => x.url === notas[iR].comparacion);
+  assert.ok(pedida, 'pidió la comparación');
+  assert.equal(pedida.headers['X-Owner-Token'], token);
+  const comp = bajo(lis[iR]).find((e) => e.tag === 'figure');
+  assert.equal(comp.hidden, false, 'y la muestra cuando llega');
+  assert.equal(bajo(comp).find((e) => e.tag === 'img').src, 'blob:x');
+  // Una segunda consulta con lo mismo no duplica nada.
+  await w.tick();
+  assert.equal(w.$('lista-pasos').children.length, notas.length);
+  assert.equal(w.$('equipo').children.length, job.equipo.length);
+  assert.equal(bajo(lis[iC]).filter((e) => e.tag === 'img').length, 1);
+});
+
+test('web: un video con personaje avisa que la persona es de IA; uno de producto no', async () => {
+  const id = UGC.creado.id;
+  for (const [plantilla, seVe] of [['ugc', true], ['presentador', true], ['producto', false]]) {
+    const body = { ...UGC.listo, resultado: { ...UGC.listo.resultado, plantilla } };
+    const w = await abrirWeb({ guardado: { 'pev.job': id }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body }), 'GET /files/.*': () => ({ status: 200 }) } });
+    assert.deepEqual(visible(w), ['v-resultado']);
+    assert.equal(w.$('nota-personaje').hidden, !seVe, plantilla);
+  }
+  assert.equal(UGC.listo.resultado.plantilla, 'ugc');
+  assert.ok(UGC.listo.resultado.sugerencias.some((s) => /^Tu video ya trae voz/.test(s.tip)), 'la sugerencia de música no da a entender que el video va sin sonido');
+  assert.ok(!UGC.listo.resultado.sugerencias.some((s) => /^Ponle música/.test(s.tip)));
+});
+
+test('web: sin foto, de la portada al video (el botón sale si el servidor lo ofrece y el envío no lleva foto)', async () => {
+  const { id } = UGC.creado;
+  const w = await abrirWeb({ rutas: { 'GET /api/health': () => ({ status: 200, body: { ok: true, servicios: true, simulado: true } }), 'POST /api/jobs': () => ({ status: 201, body: UGC.creado }), [`GET /api/jobs/${id}`]: () => ({ status: 200, body: UGC.listo }), 'GET /files/.*': () => ({ status: 200 }) } });
+  assert.equal(w.$('btn-sin-foto').hidden, false);
+  assert.equal(w.$('sello-simulado').hidden, false, 'en modo simulado se dice que las piezas son de ejemplo');
+  await w.$('btn-sin-foto').emitir('click');
+  assert.deepEqual(visible(w), ['v-texto']);
+  assert.equal(w.$('txt-sin-foto').hidden, false);
+  w.$('in-texto').value = 'Hago declaraciones de impuestos, cobro 500';
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  const c = w.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs');
+  assert.equal(c.body.campos.texto, 'Hago declaraciones de impuestos, cobro 500');
+  assert.equal('foto' in c.body.campos, false);
+  assert.deepEqual(visible(w), ['v-resultado']);
+  // Y si el servidor no lo ofrece, el botón no sale.
+  const w2 = await abrirWeb({ rutas: { 'GET /api/health': () => ({ status: 200, body: { ok: true, servicios: false } }) } });
+  assert.equal(w2.$('btn-sin-foto').hidden, true);
+});
+
+// ---------- tu negocio (nombre y logo, opcionales) ----------
+const LOGO_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const rutasServicio = (extra = {}) => ({ 'GET /api/health': () => ({ status: 200, body: { ok: true, servicios: true } }), 'POST /api/jobs': () => ({ status: 201, body: UGC.creado }), [`GET /api/jobs/${UGC.creado.id}`]: () => ({ status: 200, body: UGC.listo }), 'GET /files/.*': () => ({ status: 200 }), ...extra });
+class LectorFalso { readAsDataURL() { this.result = LOGO_URL; this.onload(); } }
+
+test('web: el negocio guardado se precarga, se avisa que se usará y viaja con el encargo (nombre y logo)', async () => {
+  const w = await abrirWeb({ guardado: { 'pev.negocio': JSON.stringify({ nombre: 'Velas Luna', logo: LOGO_URL }) }, rutas: rutasServicio() });
+  assert.equal(w.$('in-negocio').value, 'Velas Luna');
+  assert.equal(w.$('negocio-recordado').hidden, false, 'dice que usaremos esos datos');
+  assert.equal(w.$('mini-logo').hidden, false); assert.equal(w.$('mini-logo').src, LOGO_URL);
+  assert.equal(w.$('btn-quitar-logo').hidden, false);
+  await w.$('btn-sin-foto').emitir('click');
+  w.$('in-texto').value = 'Hago velas de soya, cuestan 300';
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  const c = w.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs');
+  assert.equal(c.body.campos.negocio, 'Velas Luna');
+  assert.equal(c.body.campos.logo.type, 'image/png'); assert.ok(c.body.campos.logo.size > 20, 'el logo va como archivo');
+  // «Quitar» borra el logo guardado y conserva el nombre.
+  await w.$('btn-quitar-logo').emitir('click');
+  assert.equal(w.$('mini-logo').hidden, true);
+  assert.deepEqual(JSON.parse(w.localStorage.getItem('pev.negocio')), { nombre: 'Velas Luna', logo: '' });
+});
+
+test('web: nombre y logo nuevos se guardan en el teléfono; sin negocio el encargo va igual que antes', async () => {
+  const w = await abrirWeb({ rutas: rutasServicio(), extra: { FileReader: LectorFalso } });
+  assert.equal(w.$('negocio-recordado').hidden, true); assert.equal(w.$('mini-logo').hidden, true);
+  await w.$('btn-sin-foto').emitir('click');
+  w.$('in-negocio').value = '  Café   1910 ';
+  await w.$('in-logo').emitir('change', { target: { files: [{ type: 'image/png', size: 900 }], value: 'x' } }); await w.asentar();
+  assert.equal(w.$('mini-logo').src, LOGO_URL);
+  assert.deepEqual(JSON.parse(w.localStorage.getItem('pev.negocio')), { nombre: 'Café 1910', logo: LOGO_URL });
+  // Un archivo que no es imagen se rechaza con un aviso y no cambia nada.
+  await w.$('in-logo').emitir('change', { target: { files: [{ type: 'application/pdf', size: 900 }], value: 'x' } });
+  assert.equal(w.$('e-logo').hidden, false); assert.equal(w.$('mini-logo').src, LOGO_URL);
+  // Sin negocio: ni `negocio` ni `logo` en el envío.
+  const w2 = await abrirWeb({ rutas: rutasServicio() });
+  await w2.$('btn-sin-foto').emitir('click');
+  w2.$('in-texto').value = 'Hago declaraciones de impuestos, cobro 500';
+  await w2.$('f-texto').emitir('submit'); await w2.asentar();
+  const c = w2.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs');
+  assert.equal('negocio' in c.body.campos, false); assert.equal('logo' in c.body.campos, false);
+  assert.equal(w2.localStorage.getItem('pev.negocio'), null);
+  assert.deepEqual(visible(w2), ['v-resultado']);
+});
+
+test('web: si el teléfono no deja guardar el logo (cuota), se avisa, se usa en este video y el nombre sí se guarda', async () => {
+  const almacen = almacenLocal();
+  const poner = almacen.setItem;
+  almacen.setItem = (k, v) => { if (String(v).length > 80) throw new Error('QuotaExceededError'); return poner(k, v); };
+  const w = await abrirWeb({ rutas: rutasServicio(), extra: { FileReader: LectorFalso }, almacen });
+  await w.$('btn-sin-foto').emitir('click');
+  w.$('in-negocio').value = 'Velas Luna';
+  await w.$('in-logo').emitir('change', { target: { files: [{ type: 'image/png', size: 900 }], value: 'x' } }); await w.asentar();
+  assert.match(w.$('e-logo').textContent, /no pudimos guardarlo/);
+  assert.deepEqual(JSON.parse(almacen.getItem('pev.negocio')), { nombre: 'Velas Luna', logo: '' });
+  w.$('in-texto').value = 'Hago velas de soya, cuestan 300';
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  const c = w.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs');
+  assert.equal(c.body.campos.negocio, 'Velas Luna'); assert.ok(c.body.campos.logo, 'el logo sí va en este video');
 });
 
 for (const [nombre, falla] of [['un 503 del servidor', () => ({ status: 503, body: { error: 'Algo falló de nuestro lado.' } })], ['un error de red', () => { throw new TypeError('Failed to fetch'); }]]) {

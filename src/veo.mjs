@@ -21,16 +21,21 @@ export const VEO_MODELS = {
 //  - Cancelación o tiempo agotado DESPUÉS: aquí se deja de esperar, pero la operación remota ya fue aceptada y puede seguir
 //    y cobrarse; error `VEO_REMOTO_VIVO` / `VEO_TIEMPO` con `operation` y `cobro: 'posible'`. No se intenta cancelarla en el
 //    proveedor (no tenemos verificado un método de cancelación para estas operaciones).
-export async function animate({ imagePath, prompt, outPath, tier = 'fast', seconds = 6, negative, loc = 'us-central1', audio = false, people = false,
+// `references`: hasta 3 fotos del MISMO sujeto o producto (referenceType «asset»): el modelo intenta conservar su apariencia.
+// No se combina con imagePath (primer cuadro). Lo que salga se verifica contra la foto original antes de usarse.
+export async function animate({ imagePath, references, prompt, outPath, tier = 'fast', seconds = 6, negative, loc = 'us-central1', audio = false, people = false,
   signal = currentSignal(), pollMs = +(process.env.PEV_VEO_POLL_MS || 5000), startWaits = [5000, 15000, 30000] }) {
   const model = VEO_MODELS[tier] || tier;
   const t0 = Date.now();
   checkAbort(signal);
   const img = imagePath ? await readFile(imagePath) : null; // sin imagen = texto → video (para fondos)
+  const mime = (f) => (f.endsWith('.png') ? 'image/png' : 'image/jpeg');
+  const refs = [];
+  for (const f of (references || []).slice(0, 3)) refs.push({ image: { bytesBase64Encoded: (await readFile(f)).toString('base64'), mimeType: mime(f) }, referenceType: 'asset' });
   let op;
   try {
     op = await vfetch(publisherURL(model, 'predictLongRunning', loc), {
-      instances: [{ prompt, ...(img ? { image: { bytesBase64Encoded: img.toString('base64'), mimeType: imagePath.endsWith('.png') ? 'image/png' : 'image/jpeg' } } : {}) }],
+      instances: [{ prompt, ...(img ? { image: { bytesBase64Encoded: img.toString('base64'), mimeType: mime(imagePath) } } : {}), ...(refs.length ? { referenceImages: refs } : {}) }],
       parameters: {
         aspectRatio: '9:16',
         durationSeconds: seconds,

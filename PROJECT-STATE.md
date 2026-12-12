@@ -151,3 +151,10 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - [ ] Panel Deska. Restricciones leídas en docs: sin micrófono/cámara en panel; un panel con acciones MCP (`agent`) no puede declarar `network`. Definir diseño.
 - [ ] Foto de prueba propia de Saúl (artículo usado con desgaste real) para probar el caso del raspón.
 - [ ] Video demo ≤ 2 min y descripción.
+
+## Giro del 11-dic (tarde)
+- Cliente ideal: negocios chicos y emprendedores (ver AGENTS.md). Precio opcional en el anuncio.
+- Plantillas: `ugc` (default con foto), `presentador` (sin foto), `producto` (respaldo). Veo 3.1 Lite; ~US$0.62 y ~2–2.5 min por video (6 de 6 en fila; en paralelo la cuota de imagen falla).
+- Web: pantalla de espera con el equipo y sus piezas, «sin foto» encendido, bloque «Tu negocio» (nombre y logo). 108/108 pruebas.
+- Pendiente: ejemplos de negocios en la portada y copy nuevo; prueba real de «Cambiar algo» con UGC; decisión «tenemos/nuestro» cuando hay negocio; volumen en Railway; juez; descripción; panel Deska; video demo (se graba con la herramienta real).
+- No verificado: recorrido con motor real por el servidor antes del despliegue de las 18:15 (se prueba en producción); Safari iOS para el logo.

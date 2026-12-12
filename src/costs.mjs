@@ -11,10 +11,12 @@ export const PRICES = {
     'gemini-3-pro-image': 0.134,
     default: 0.134,
   },
-  // Video: US$ por segundo generado. ESTIMADO.
+  // Video: US$ por segundo generado, a 720p. Precio de LISTA publicado (consultado el 11-dic-2026 en
+  // https://cloud.google.com/vertex-ai/generative-ai/pricing, tabla «Veo»; la página dice «/ 1 count», que aquí se toma como
+  // un segundo de video). Sigue siendo una ESTIMACIÓN: no está cotejado contra Billing.
   veo: {
-    fast: { silent: 0.10, audio: 0.15 },
-    lite: { silent: 0.05, audio: 0.05 },
+    fast: { silent: 0.08, audio: 0.10 },
+    lite: { silent: 0.03, audio: 0.05 },
     standard: { silent: 0.20, audio: 0.40 }, // no se usa en el pipeline; referencia
   },
 };

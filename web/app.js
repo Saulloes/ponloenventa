@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const LS = { job: 'pev.job', codigo: 'pev.codigo', borrador: 'pev.borrador', token: 'pev.token' };
+  const LS = { job: 'pev.job', codigo: 'pev.codigo', borrador: 'pev.borrador', token: 'pev.token', negocio: 'pev.negocio' };
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* modo privado */ } },
@@ -18,7 +18,7 @@
   // Olvida el trabajo guardado (y su llave). Solo cuando de verdad ya no sirve: terminó en error, el servidor dice que no existe, o se empieza otro.
   function olvidarTrabajo() { store.set(LS.job, null); store.set(LS.token, null); }
 
-  const estado = { foto: null, fotoUrl: null, sinFoto: false, jobId: null, version: 0, notas: 0, timer: null, reloj: null, inicio: 0, resultado: null, videoFile: null, servicios: false, wake: null };
+  const estado = { foto: null, fotoUrl: null, sinFoto: false, jobId: null, version: 0, notas: 0, items: [], miembros: new Map(), timer: null, reloj: null, inicio: 0, resultado: null, videoFile: null, servicios: false, wake: null };
 
   const CHIPS = {
     producto: [
@@ -127,12 +127,69 @@
     pasoTexto();
   }
 
+  // ---------- tu negocio (opcional) ----------
+  // Nombre y logo se recuerdan en este teléfono (localStorage, clave pev.negocio = { nombre, logo }) y se mandan con cada video.
+  // El logo se guarda como data URL ya reducida (lado mayor ≤ 512 px). Si el teléfono no deja guardarla, se usa en este video
+  // y se avisa; el nombre se guarda de todos modos.
+  const negocio = { nombre: '', logo: '' };
+  function leerNegocio() {
+    try {
+      const v = JSON.parse(store.get(LS.negocio) || 'null');
+      if (v && typeof v === 'object') { negocio.nombre = String(v.nombre || '').slice(0, 60); negocio.logo = /^data:image\/(png|jpeg|webp);base64,/.test(v.logo || '') ? v.logo : ''; }
+    } catch { /* dato viejo o roto: se ignora */ }
+    return !!(negocio.nombre || negocio.logo);
+  }
+  function guardarNegocio() {
+    negocio.nombre = $('in-negocio').value.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!negocio.nombre && !negocio.logo) return store.set(LS.negocio, null);
+    try { localStorage.setItem(LS.negocio, JSON.stringify(negocio)); return; } catch { /* sin espacio o modo privado */ }
+    try { localStorage.setItem(LS.negocio, JSON.stringify({ nombre: negocio.nombre, logo: '' })); } catch { /* ni el nombre: se usa solo en este video */ }
+    if (negocio.logo) aviso('e-logo', 'Usaremos tu logo en este video, pero no pudimos guardarlo en este teléfono. La próxima vez súbelo de nuevo.');
+  }
+  function pintarLogo() {
+    const hay = !!negocio.logo;
+    if (hay) $('mini-logo').src = negocio.logo; else $('mini-logo').removeAttribute('src');
+    show($('mini-logo'), hay); show($('btn-quitar-logo'), hay);
+    $('l-logo').textContent = hay ? 'Cambiar logo' : 'Subir logo (opcional)';
+  }
+  // Logo → data URL reducida a 512 px (PNG para conservar la transparencia; si pesa mucho, JPG sobre blanco). null si no se pudo.
+  async function prepararLogo(file) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      let url = c.toDataURL('image/png');
+      if (url.length > 400000) { ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); url = c.toDataURL('image/jpeg', 0.88); }
+      bmp.close?.();
+      if (/^data:image\/(png|jpeg);base64,/.test(url)) return url;
+    } catch { /* navegador sin esa función: si el archivo ya es ligero, va tal cual */ }
+    if (file.size > 300 * 1024 || typeof FileReader === 'undefined') return null;
+    return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(/^data:image\/(png|jpeg|webp);base64,/.test(fr.result) ? fr.result : null); fr.onerror = () => res(null); fr.readAsDataURL(file); });
+  }
+  async function elegirLogo(file) {
+    aviso('e-logo', '');
+    if (!file) return;
+    if (file.type && !/^image\/(png|jpeg|webp)$/.test(file.type)) return aviso('e-logo', 'Ese logo no lo podemos usar. Elige una imagen PNG o JPG.');
+    if (file.size > 8 * 1024 * 1024) return aviso('e-logo', 'El logo pesa demasiado. Prueba con una imagen más ligera.');
+    const url = await prepararLogo(file);
+    if (!url) return aviso('e-logo', 'No pudimos abrir ese logo. Prueba con otra imagen, o sigue sin logo.');
+    negocio.logo = url; pintarLogo(); guardarNegocio();
+  }
+  function logoComoArchivo() {
+    const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(negocio.logo || '');
+    if (!m) return null;
+    try { const bin = atob(m[2]), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new Blob([bytes], { type: m[1] }); } catch { return null; }
+  }
+
   function pasoTexto() {
     show($('r-foto')); show($('r-texto'), false); show($('r-cambio'), false);
     const servicio = estado.sinFoto;
     $('p-texto').textContent = servicio
-      ? '¿Qué servicio das, dónde y cuánto cobras? Escríbelo como se lo dirías a una clienta.'
-      : '¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a una amiga.';
+      ? '¿Qué servicio das, dónde y cuánto cobras? Escríbelo como se lo dirías a un cliente.'
+      : '¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a un cliente.';
     $('in-texto').placeholder = servicio
       ? 'Soy contadora, hago declaraciones de impuestos, cobro 500, atiendo en Zapopan…'
       : 'Vendo esta vela, la hice yo, huele a canela, cuesta 380…';
@@ -145,8 +202,8 @@
   async function enviar(ev) {
     ev.preventDefault();
     const texto = $('in-texto').value.trim();
-    if (texto.length < 8) { aviso('e-texto', 'Cuéntame un poquito más: qué vendes y cuánto cuesta.'); $('in-texto').focus(); return; }
-    if (!estado.foto && !(estado.sinFoto && estado.servicios)) { show($('r-foto'), false); vista('v-foto'); aviso('e-foto', 'Me falta la foto. Tómala o elígela de tu galería y seguimos; tu texto no se pierde.'); return; }
+    if (texto.length < 8) { aviso('e-texto', 'Cuéntanos un poquito más: qué vendes y cuánto cuesta.'); $('in-texto').focus(); return; }
+    if (!estado.foto && !(estado.sinFoto && estado.servicios)) { show($('r-foto'), false); vista('v-foto'); aviso('e-foto', 'Nos falta la foto. Tómala o elígela de tu galería y seguimos; tu texto no se pierde.'); return; }
     aviso('e-texto', '');
     const btn = $('btn-enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
     try {
@@ -154,6 +211,10 @@
       fd.append('texto', texto);
       fd.append('plantilla', 'auto');
       if (estado.foto) fd.append('foto', estado.foto, 'foto.jpg');
+      guardarNegocio();
+      if (negocio.nombre) fd.append('negocio', negocio.nombre);
+      const logo = logoComoArchivo();
+      if (logo) fd.append('logo', logo, logo.type === 'image/png' ? 'logo.png' : 'logo.jpg');
       const headers = {}; const codigo = store.get(LS.codigo); if (codigo) headers['X-Access-Code'] = codigo;
       const { id, token } = await api('/api/jobs', { method: 'POST', body: fd, headers });
       llave.guardar(id, token);
@@ -169,7 +230,9 @@
   function seguir(id, { retomando = false } = {}) {
     estado.jobId = id; estado.notas = 0; estado.resultado = null; estado.videoFile = null;
     store.set(LS.job, id);
-    $('lista-pasos').textContent = '';
+    for (const it of estado.items) if (it.blob) URL.revokeObjectURL(it.blob);
+    estado.items = []; estado.miembros = new Map();
+    $('lista-pasos').textContent = ''; $('equipo').textContent = ''; show($('t-piezas'), false);
     $('paso-actual-txt').textContent = 'En un momento empezamos…';
     show($('paso-actual'));
     estado.inicio = Date.now();
@@ -186,24 +249,112 @@
     $('avance-relleno').style.width = pct + '%';
     $('avance').setAttribute('aria-valuenow', String(pct));
     $('tiempo').textContent = `Llevamos ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
-    $('p-espera').textContent = seg > 330
+    $('p-espera').textContent = seg > 240
       ? 'Está tardando un poco más de lo normal, pero seguimos trabajando. No cierres esta pantalla.'
-      : 'Tarda de 3 a 5 minutos. Deja esta pantalla abierta; aquí te aviso cuando esté.';
+      : 'Tarda unos 3 minutos. Deja esta pantalla abierta; aquí te avisamos cuando esté listo.';
+  }
+
+  // ---- La pantalla de espera: quién trabaja (equipo) y las piezas que van saliendo (lista-pasos) ----
+  // El servidor manda `equipo` [{ agente, nombre }] y `pasos`: avisos { tipo:'paso', texto, agente? } y notas
+  // { tipo:'nota', agente, nombre, titulo, detalle?, ok, guion?, imagen?, veredicto?, revisa?, comparacion?, t }.
+  const ESTADOS = { esperando: ['', 'esperando'], trabajando: ['', 'trabajando'], listo: ['✓', 'listo'], rechazo: ['✕', 'rechazó algo'] };
+  // Un rechazo es el equipo cuidando el anuncio: se cuenta como algo bueno, con nuestras palabras.
+  const RECHAZO = {
+    fidelidad: 'Rechazamos este intento porque cambiaba tu artículo; usamos tu foto real.',
+    hechos: 'Detuvimos este texto porque decía algo que tú no nos dijiste.',
+    escucha: 'Rechazamos esta grabación porque no decía lo que habíamos revisado.',
+    casting: 'Descartamos esta imagen del personaje porque no pasó la revisión.',
+  };
+  const reloj = (ms) => { const sg = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(sg / 60)}:${String(sg % 60).padStart(2, '0')}`; };
+
+  function pintarEquipo(job) {
+    // Estado de cada quien, recorriendo lo que ha pasado en orden. Quien aparece sin estar en la lista se agrega al final.
+    const st = new Map((job.equipo || []).map((m) => [m.agente, { nombre: m.nombre, estado: 'esperando', rechazos: 0 }]));
+    for (const p of job.pasos) {
+      if (p.tipo === 'paso') { const m = st.get(p.agente); if (m) m.estado = 'trabajando'; continue; }
+      if (!p.agente) continue;
+      if (!st.has(p.agente)) st.set(p.agente, { nombre: p.nombre, estado: 'esperando', rechazos: 0 });
+      const m = st.get(p.agente);
+      if (p.veredicto === 'rechazado') { m.estado = 'rechazo'; m.rechazos++; } else m.estado = 'listo';
+    }
+    for (const [agente, m] of st) {
+      let v = estado.miembros.get(agente);
+      if (!v) {
+        const li = el('li'), punto = el('span', 'punto'), txt = el('span', 'estado');
+        punto.setAttribute('aria-hidden', 'true');
+        li.appendChild(punto); li.appendChild(el('span', 'nombre', m.nombre)); li.appendChild(txt);
+        $('equipo').appendChild(li);
+        estado.miembros.set(agente, (v = { li, punto, txt, firma: '' }));
+      }
+      const firma = m.estado + m.rechazos;
+      if (v.firma === firma) continue;
+      v.firma = firma;
+      const conRechazo = m.estado === 'listo' && m.rechazos > 0;
+      v.li.className = `miembro es-${m.estado}${conRechazo ? ' con-rechazo' : ''}`;
+      v.punto.textContent = ESTADOS[m.estado][0];
+      v.txt.textContent = conRechazo ? `listo · rechazó ${m.rechazos} ${m.rechazos === 1 ? 'intento' : 'intentos'}` : ESTADOS[m.estado][1];
+    }
+    if (st.size) $('equipo-resumen').textContent = `Somos ${st.size} ayudantes de IA. Cada quien hace su parte y nos revisamos entre nosotros.`;
+  }
+
+  // La comparación trae la foto del vendedor: el servidor solo la entrega con la llave del dueño (no cabe en un <img src>).
+  async function cargarPrivada(it, fig, img, url) {
+    const token = llave.de(estado.jobId); if (!token) return;
+    try {
+      const r = await fetch(url, { headers: { 'X-Owner-Token': token } });
+      if (!r.ok || !estado.items.includes(it)) return;
+      it.blob = URL.createObjectURL(await r.blob());
+      img.src = it.blob; show(fig);
+    } catch { /* sin imagen: el texto del rechazo se queda */ }
+  }
+
+  function crearNota(n) {
+    const rechazo = n.veredicto === 'rechazado', pasa = n.veredicto === 'pasa';
+    const li = el('li', [rechazo ? 'v-rechazado' : n.ok ? '' : 'mal', n.guion ? 'con-guion' : ''].filter(Boolean).join(' '));
+    li.appendChild(el('span', 'marca-ok', rechazo ? '✕' : n.ok ? '✓' : '↻'));
+    const d = el('div');
+    const cab = el('span', 'cabeza');
+    cab.appendChild(el('span', 'quien', n.nombre));
+    if (typeof n.t === 'number') { const h = el('span', 'hora', reloj(n.t)); h.setAttribute('aria-hidden', 'true'); cab.appendChild(h); }
+    d.appendChild(cab);
+    if (rechazo) d.appendChild(el('span', 'bueno', RECHAZO[n.agente] || 'Rechazamos este intento porque no pasó nuestra revisión.'));
+    d.appendChild(el('span', 'que', n.titulo));
+    if (n.revisa) d.appendChild(el('span', 'relevo', `Revisó el trabajo de: ${n.revisa}`));
+    if (n.guion) d.appendChild(el('blockquote', 'guion', `«${n.guion}»`));
+    if (n.detalle) d.appendChild(el('span', 'detalle', n.detalle));
+    if (pasa) d.appendChild(el('span', 'sello claro', '✓ Pasa la revisión'));
+    li.appendChild(d);
+    return { li, cuerpo: d, imagen: false, comparacion: false, blob: null };
+  }
+  // Las imágenes llegan una consulta después que su nota (el servidor las publica cuando el archivo ya existe).
+  function completarNota(it, n) {
+    if (n.imagen && !it.imagen) {
+      it.imagen = true;
+      const fig = el('figure', 'personaje'), img = el('img');
+      img.alt = 'La persona que presenta tu anuncio'; img.width = 480; img.height = 853; img.decoding = 'async'; img.src = n.imagen;
+      fig.appendChild(img); fig.appendChild(el('figcaption', 'sello', 'Personaje creado con IA'));
+      it.cuerpo.appendChild(fig);
+    }
+    if (n.comparacion && !it.comparacion) {
+      it.comparacion = true;
+      const fig = el('figure', 'comparacion'), img = el('img');
+      img.alt = 'Comparación: a la izquierda tu foto, a la derecha el intento que rechazamos';
+      fig.appendChild(img); fig.appendChild(el('figcaption', '', 'A la izquierda, tu foto. A la derecha, el intento que rechazamos.'));
+      show(fig, false);
+      it.cuerpo.appendChild(fig);
+      cargarPrivada(it, fig, img, n.comparacion);
+    }
   }
 
   function pintarPasos(job) {
     const notas = job.pasos.filter((p) => p.tipo === 'nota');
-    for (const n of notas.slice(estado.notas)) {
-      const li = el('li', n.ok ? '' : 'mal');
-      li.appendChild(el('span', 'marca-ok', n.ok ? '✓' : '↻'));
-      const d = el('div');
-      d.appendChild(el('span', 'quien', n.nombre));
-      d.appendChild(el('span', 'que', n.titulo));
-      if (n.detalle) d.appendChild(el('span', 'detalle', n.detalle));
-      li.appendChild(d);
-      $('lista-pasos').appendChild(li);
-    }
+    notas.forEach((n, i) => {
+      if (!estado.items[i]) { estado.items[i] = crearNota(n); $('lista-pasos').appendChild(estado.items[i].li); }
+      completarNota(estado.items[i], n);
+    });
     estado.notas = notas.length;
+    show($('t-piezas'), notas.length > 0);
+    pintarEquipo(job);
     const ultimo = job.pasos[job.pasos.length - 1];
     let txt;
     if (job.status === 'en_cola') txt = job.posicion > 1 ? `Hay ${job.posicion - 1} ${job.posicion - 1 === 1 ? 'video' : 'videos'} antes que el tuyo. Ya casi te toca.` : 'En un momento empezamos…';
@@ -220,9 +371,9 @@
     try { job = await api('/api/jobs/' + id); fallos = 0; }
     catch (e) {
       if (id !== estado.jobId) return;
-      if (e.status === 404) { olvidarTrabajo(); return terminar('error', 'No encontré tu video. Puede que ya se haya borrado (los guardamos un día). Vamos a hacerlo de nuevo.'); }
+      if (e.status === 404) { olvidarTrabajo(); return terminar('error', 'No encontramos tu video. Puede que ya se haya borrado (los guardamos un día). Vamos a hacerlo de nuevo.'); }
       fallos++;
-      if (fallos === 3) $('paso-actual-txt').textContent = 'Se fue la señal un momento. Sigo intentando; tu video no se pierde…';
+      if (fallos === 3) $('paso-actual-txt').textContent = 'Se fue la señal un momento. Seguimos intentando; tu video no se pierde…';
       estado.timer = setTimeout(consultar, 3000);
       return;
     }
@@ -263,6 +414,7 @@
     estado.resultado = r;
     const v = $('video');
     v.poster = r.video.poster; v.src = r.video.url; v.load();
+    show($('nota-personaje'), r.plantilla === 'ugc' || r.plantilla === 'presentador');
     $('btn-descargar').href = r.video.url + '&descargar=1';
     const p = r.publicacion || {};
     const m = $('txt-market'); m.textContent = '';
@@ -321,7 +473,7 @@
       try {
         await navigator.share({ files: [file], text: texto });
         aviso('e-compartir', '');
-        pasosPublicar(['Elige WhatsApp y a quién mandarlo (o «Mi estado»).', copiado ? 'Si el mensaje no aparece, mantén el dedo en la caja de texto y toca «Pegar»: ya lo copié por ti.' : 'Escribe o pega tu mensaje.', 'Para Marketplace, descarga el video y copia el texto de arriba.']);
+        pasosPublicar(['Elige WhatsApp y a quién mandarlo (o «Mi estado»).', copiado ? 'Si el mensaje no aparece, mantén el dedo en la caja de texto y toca «Pegar»: ya lo copiamos por ti.' : 'Escribe o pega tu mensaje.', 'Para Marketplace, descarga el video y copia el texto de arriba.']);
       } catch (e) {
         if (e && e.name === 'AbortError') return; // cerró la hoja de compartir
         respaldoWhatsApp(texto);
@@ -334,7 +486,7 @@
   function respaldoWhatsApp(texto) {
     // Sin compartir con archivo: se abre WhatsApp con el mensaje y el video se descarga para adjuntarlo.
     window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
-    aviso('e-compartir', 'Abrí WhatsApp con tu mensaje listo. Tu teléfono no me deja pegar el video desde aquí: descárgalo con el botón de abajo y agrégalo en el chat.');
+    aviso('e-compartir', 'Abrimos WhatsApp con tu mensaje listo. Desde aquí no se puede adjuntar el video: descárgalo con el botón de abajo y agrégalo en el chat.');
     pasosPublicar(['Toca «Descargar video».', 'En WhatsApp, toca el clip o el «+» y elige el video.', 'Para Marketplace, sube el mismo video y copia el texto de arriba.']);
     $('btn-descargar').focus();
   }
@@ -342,7 +494,7 @@
   async function pedirCambio(ev) {
     ev.preventDefault();
     const texto = $('in-cambio').value.trim();
-    if (texto.length < 3) { aviso('e-cambio', 'Dime qué le cambio. Por ejemplo: «que el precio se vea más grande».'); $('in-cambio').focus(); return; }
+    if (texto.length < 3) { aviso('e-cambio', 'Dinos qué le cambiamos. Por ejemplo: «que el precio se vea más grande».'); $('in-cambio').focus(); return; }
     aviso('e-cambio', '');
     const btn = ev.submitter || $('f-cambio').querySelector('button[type=submit]');
     btn.disabled = true;
@@ -405,8 +557,17 @@
       pasoTexto();
     });
     $('btn-cambiar-foto').addEventListener('click', () => { show($('r-foto'), false); $('in-foto').value = ''; vista('v-foto'); });
+    for (const l of document.querySelectorAll('label[for="in-foto"][tabindex]')) l.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('in-foto').click(); } });
     $('f-texto').addEventListener('submit', enviar);
     $('in-texto').addEventListener('input', () => store.set(LS.borrador, $('in-texto').value));
+    $('in-negocio').addEventListener('change', guardarNegocio);
+    $('in-logo').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; return elegirLogo(f); });
+    $('l-logo').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('in-logo').click(); } });
+    $('btn-quitar-logo').addEventListener('click', () => { negocio.logo = ''; aviso('e-logo', ''); pintarLogo(); guardarNegocio(); });
+    const recordado = leerNegocio();
+    if (recordado) $('in-negocio').value = negocio.nombre;
+    show($('negocio-recordado'), recordado); aviso('e-logo', '');
+    pintarLogo();
     $('btn-nuevo').addEventListener('click', () => {
       const enCurso = !$('v-trabajando').hidden || !$('v-resultado').hidden;
       if (enCurso && !window.confirm('¿Empezar otro video? El que tienes aquí ya no se va a mostrar.')) return;
@@ -424,7 +585,7 @@
       const p = estado.resultado.publicacion || {};
       const texto = b.dataset.copiar === 'market' ? `${p.titulo || ''}\n\n${p.descripcion || ''}`.trim() : (p.whatsapp || '');
       const ok = await copiar(texto);
-      tostada(ok ? 'Copiado. Ya lo puedes pegar.' : 'No pude copiarlo. Mantén el dedo sobre el texto y elige «Copiar».');
+      tostada(ok ? 'Copiado. Ya lo puedes pegar.' : 'No se pudo copiar. Mantén el dedo sobre el texto y elige «Copiar».');
     });
     $('f-codigo').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -448,6 +609,7 @@
     try { salud = await api('/api/health'); } catch { /* sin red: se muestra la primera pantalla igual */ }
     estado.servicios = !!salud.servicios;
     show($('btn-sin-foto'), estado.servicios);
+    show($('sello-simulado'), !!salud.simulado);
 
     // ¿Había un video en camino o ya terminado? Se retoma.
     const previo = store.get(LS.job);
@@ -463,7 +625,7 @@
         // Solo un 404 significa que el trabajo ya no existe. Sin red o con un fallo temporal del servidor (5xx) el trabajo
         // sigue ahí: se conserva su ID y se sigue consultando hasta que el servidor conteste.
         if (e.status === 404) olvidarTrabajo();
-        else { seguir(previo, { retomando: true }); $('paso-actual-txt').textContent = 'No pude conectar para ver cómo va tu video. Sigo intentando; no se pierde…'; return; }
+        else { seguir(previo, { retomando: true }); $('paso-actual-txt').textContent = 'No pudimos conectar para ver cómo va tu video. Seguimos intentando; no se pierde…'; return; }
       }
     }
     if (salud.requiere_codigo && !store.get(LS.codigo)) return pedirCodigo();

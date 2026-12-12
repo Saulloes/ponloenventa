@@ -59,6 +59,9 @@ before(async () => {
     bitacora: [
       { agente: 'oido', rol: 'Oído: convierte el audio en texto', hizo: `Transcribí el audio: «${SECRETO}»`, porque: 'El vendedor habla.' },
       { agente: 'render', rol: 'Render: arma el video', hizo: 'Video de 6.0 s.', porque: 'Con herramientas deterministas.' },
+      // Una nota con piezas mal formadas o fuera de la lista blanca: nada de eso debe salir.
+      { agente: 'guionista', rol: 'Guionista: escribe lo que dice el personaje', hizo: 'Guion.', porque: 'Prueba.',
+        ver: { guion: 'Mira\u0000 estas   velas. ' + 'muy largo '.repeat(80), imagen: '../foto.jpg', comparacion: 'foto.jpg', veredicto: 'aprobadísimo', revisa: '__proto__', otro: 'DATO-INTERNO-9917' } },
     ],
   }));
   FOTO = 'data:image/jpeg;base64,' + (await sharp({ create: { width: 320, height: 320, channels: 3, background: '#aa8844' } }).jpeg().toBuffer()).toString('base64');
@@ -188,4 +191,135 @@ test('respuestas públicas: sin palabras del vendedor, sin diagnósticos y sin e
   const je = await terminar(A, e.id);
   assert.equal(je.status, 'error');
   assert.ok(!/simulado|Error|stack/.test(je.error));
+});
+
+// ---------- plantillas con personaje: sin foto, plantilla ugc y piezas para la pantalla de espera ----------
+const postJob = (s, cuerpo) => fetch(s.url + '/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODIGO }, body: JSON.stringify(cuerpo) });
+
+test('plantilla ugc aceptada; sin foto se crea el trabajo por defecto (presentador); con PEV_SERVICIOS=off, 400', async () => {
+  assert.equal((await (await fetch(A.url + '/api/health')).json()).servicios, true, 'sin foto viene encendido');
+  const conFoto = await postJob(A, { texto: 'Vendo velas de soya en $500', foto: FOTO, plantilla: 'ugc' });
+  assert.equal(conFoto.status, 201);
+  assert.equal((await terminar(A, (await conFoto.json()).id)).resultado.plantilla, 'ugc');
+  const sinFoto = await postJob(A, { texto: 'Hago declaraciones de impuestos, cobro 500' });
+  assert.equal(sinFoto.status, 201);
+  const j = await terminar(A, (await sinFoto.json()).id);
+  assert.equal(j.status, 'listo');
+  assert.equal(j.con_foto, false);
+  assert.equal(j.resultado.plantilla, 'presentador');
+  assert.equal((await postJob(A, { texto: 'Vendo velas de soya en $500', plantilla: 'producto' })).status, 400, 'la plantilla de producto sí necesita foto');
+  const off = await levantar({ PEV_SERVICIOS: 'off' });
+  assert.equal((await (await fetch(off.url + '/api/health')).json()).servicios, false);
+  const r = await postJob(off, { texto: 'Hago declaraciones de impuestos, cobro 500' });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /foto/);
+});
+
+test('piezas en `pasos`: llegan saneadas; lo que no está en la lista blanca no sale', async () => {
+  const { id } = await crear(A);
+  const j = await terminar(A, id);
+  const n = j.pasos.find((p) => p.agente === 'guionista');
+  assert.ok(n, 'la nota del guionista llegó');
+  assert.ok(n.guion.startsWith('Mira estas velas. muy largo') && n.guion.length <= 320 && !/[\u0000-\u001f]/.test(n.guion), 'guion: texto plano, sin caracteres de control y acotado');
+  for (const k of ['imagen', 'comparacion', 'veredicto', 'revisa', 'ver', 'otro']) assert.equal(k in n, false, `no debe salir ${k}`);
+  await espera(300); // una publicación de imagen sería asíncrona: tampoco aparece después
+  const publico = JSON.stringify(await ver(A, id));
+  assert.ok(!publico.includes('DATO-INTERNO-9917') && !publico.includes('foto.jpg') && !publico.includes('/vista/'));
+});
+
+test('piezas de ejemplo (ugc): guion, cara del personaje, veredictos y un rechazo con comparación solo para el dueño', async () => {
+  const C = await levantar({ PEV_FAKE_DIR: undefined, PEV_FAKE_MS: '1500' });
+  const { id, token } = await crear(C);
+  // Mientras el trabajo corre: quién va a trabajar y la imagen ya servida.
+  let durante, vista;
+  for (let i = 0; i < 100 && !vista; i++) { durante = await ver(C, id); const p = durante.pasos.find((x) => x.imagen); if (p && durante.status === 'trabajando') vista = await fetch(C.url + p.imagen); else await espera(50); }
+  assert.ok(vista, 'la cara del personaje aparece en `pasos` antes de que termine el trabajo');
+  assert.equal(vista.status, 200);
+  assert.equal(vista.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(durante.equipo.map((m) => m.agente), ['analista', 'director', 'guionista', 'hechos', 'casting', 'actor', 'escucha', 'render', 'fidelidad']);
+  assert.ok(durante.equipo.every((m) => typeof m.nombre === 'string' && m.nombre), 'cada integrante trae su nombre para mostrar');
+  assert.ok(durante.pasos.some((p) => p.tipo === 'paso' && p.agente === 'casting'), 'los avisos dicen de quién son');
+
+  const j = await terminar(C, id);
+  assert.equal(j.status, 'listo');
+  assert.equal(j.resultado.plantilla, 'ugc');
+  assert.equal(j.equipo, undefined, 'el equipo previsto solo va mientras se trabaja');
+  const notas = j.pasos.filter((p) => p.tipo === 'nota');
+  const guion = notas.find((p) => p.guion), cara = notas.find((p) => p.imagen), rechazo = notas.find((p) => p.veredicto === 'rechazado');
+  assert.match(guion.guion, /^Mira esta vela/);
+  assert.equal(guion.agente, 'guionista');
+  assert.match(cara.imagen, new RegExp(`^/files/${id}/vista/personaje-\\d\\.jpg\\?v=1$`));
+  assert.ok(notas.some((p) => p.veredicto === 'pasa' && p.revisa === 'Guionista'), 'el revisor de datos dice a quién revisó');
+  assert.equal(rechazo.ok, false);
+  assert.equal(rechazo.agente, 'fidelidad');
+  assert.match(rechazo.comparacion, new RegExp(`^/files/${id}/vista/comparacion-\\d\\.jpg\\?v=1$`));
+  for (const p of notas) { assert.equal(p.ver, undefined); assert.equal(p.hizo, undefined); }
+  // La comparación incluye la foto del vendedor: solo con la llave del dueño.
+  assert.equal((await fetch(C.url + rechazo.comparacion)).status, 404, 'sin llave no se sirve');
+  assert.equal((await fetch(C.url + rechazo.comparacion, { headers: { 'x-owner-token': 'llave-equivocada' } })).status, 404);
+  const propia = await fetch(C.url + rechazo.comparacion, { headers: { 'x-owner-token': token } });
+  assert.equal(propia.status, 200);
+  assert.equal(propia.headers.get('content-type'), 'image/jpeg');
+  // Lista blanca: solo los nombres que este trabajo publicó.
+  const fuera = ['foto.jpg', 'job.json', 'personaje.png', 'personaje-9.jpg', 'comparacion-9.jpg', 'video.mp4', '..%2Ffoto.jpg', '%2e%2e%2ffoto.jpg', '%2e%2e%2f%2e%2e%2fjob.json', 'personaje-1.jpg%2f..%2f..%2ffoto.jpg'];
+  for (const f of fuera) for (const m of ['GET', 'HEAD']) assert.equal((await fetch(`${C.url}/files/${id}/vista/${f}`, { method: m, headers: { 'x-owner-token': token } })).status, 404, `${m} vista/${f}`);
+  assert.equal((await fetch(`${C.url}/files/${id}/vista/../foto.jpg`)).status, 404);
+  assert.equal((await fetch(C.url + cara.imagen.replace('?v=1', '?v=2'))).status, 404, 'una pieza de otra versión no se sirve');
+  // Al pedir un cambio, las piezas de la versión anterior dejan de servirse.
+  assert.equal((await cambio(C, id, { texto: 'hazlo más corto', token })).status, 202);
+  assert.equal((await fetch(C.url + cara.imagen)).status, 404);
+  const j2 = await terminar(C, id);
+  const cara2 = j2.pasos.find((p) => p.imagen);
+  assert.match(cara2.imagen, /\?v=2$/);
+  assert.equal((await fetch(C.url + cara2.imagen)).status, 200);
+});
+
+test('un error que el motor marca como público llega con su mensaje; los demás siguen sin salir crudos', async () => {
+  const { id } = await crear(A, 'simular error publico: vendo velas');
+  const j = await terminar(A, id);
+  assert.equal(j.status, 'error');
+  assert.match(j.error, /^No pude hacer el video con el personaje/);
+});
+
+test('negocio: nombre saneado (máx. 60) y logo dentro de límites se guardan en el trabajo; el logo nunca se sirve', async () => {
+  const png = async (w, h) => 'data:image/png;base64,' + (await sharp({ create: { width: w, height: h, channels: 4, background: { r: 30, g: 110, b: 200, alpha: 0.5 } } }).png().toBuffer()).toString('base64');
+  const r = await postJob(A, { texto: 'Vendo velas de soya en $500', foto: FOTO, negocio: '  Velas\n "Luna"\u0000 <b>  ' + 'x'.repeat(90), logo: await png(900, 600) });
+  assert.equal(r.status, 201);
+  const { id } = await r.json();
+  assert.equal((await terminar(A, id)).status, 'listo', 'el modo simulado lo acepta y termina');
+  const job = JSON.parse(await readFile(path.join(A.data, id, 'job.json'), 'utf8'));
+  assert.ok(job.negocio.startsWith('Velas Luna b xxx'), job.negocio); assert.ok(job.negocio.length <= 60);
+  assert.equal(job.logo, true);
+  const meta = await sharp(path.join(A.data, id, 'logo.png')).metadata();
+  assert.equal(meta.format, 'png'); assert.equal(meta.width, 512); assert.equal(meta.hasAlpha, true, 'conserva la transparencia');
+  for (const n of ['logo.png', 'negocio-logo.png']) assert.equal((await archivo(A, id, n)).status, 404, `${n} no se sirve`);
+  assert.equal(JSON.stringify(await ver(A, id)).includes('logo.png'), false);
+  // Solo nombre, y multipart con el logo como archivo.
+  assert.equal((await postJob(A, { texto: 'Hago declaraciones de impuestos, cobro 500', negocio: 'Despacho Ruiz' })).status, 201);
+  const fd = new FormData();
+  fd.append('texto', 'Vendo velas de soya en $500'); fd.append('negocio', 'Café 1910');
+  fd.append('logo', new Blob([Buffer.from((await png(64, 64)).split(',')[1], 'base64')], { type: 'image/png' }), 'logo.png');
+  const m = await fetch(A.url + '/api/jobs', { method: 'POST', headers: { 'x-access-code': CODIGO }, body: fd });
+  assert.equal(m.status, 201);
+  const idm = (await m.json()).id;
+  await terminar(A, idm);
+  const jm = JSON.parse(await readFile(path.join(A.data, idm, 'job.json'), 'utf8'));
+  assert.equal(jm.negocio, 'Café 1910'); assert.equal(jm.logo, true);
+});
+
+test('negocio: un logo fuera de límites se rechaza con un mensaje claro y no crea el trabajo', async () => {
+  const b64 = (buf) => buf.toString('base64');
+  const casos = [
+    ['otro tipo declarado', 'data:text/html;base64,' + b64(Buffer.from('<script>1</script>')), 400],
+    ['bytes que no son imagen', 'data:image/png;base64,' + b64(Buffer.from('esto no es un png '.repeat(20))), 400],
+    ['formato no admitido (GIF)', 'data:image/png;base64,' + b64(await sharp({ create: { width: 64, height: 64, channels: 3, background: '#123456' } }).gif().toBuffer()), 400],
+    ['demasiados píxeles', 'data:image/png;base64,' + b64(await sharp({ create: { width: 4200, height: 4200, channels: 3, background: '#ffffff' } }).png().toBuffer()), 413],
+    ['muy chico', 'data:image/png;base64,' + b64(await sharp({ create: { width: 8, height: 8, channels: 3, background: '#ffffff' } }).png().toBuffer()), 400],
+    ['pesa más de 2 MB', 'data:image/png;base64,' + b64(Buffer.alloc(2 * 1024 * 1024 + 10, 7)), 413],
+  ];
+  for (const [nombre, logo, status] of casos) {
+    const r = await postJob(A, { texto: 'Vendo velas de soya en $500', foto: FOTO, negocio: 'Velas Luna', logo });
+    assert.equal(r.status, status, nombre);
+    assert.match((await r.json()).error, /logo/i, nombre);
+  }
 });

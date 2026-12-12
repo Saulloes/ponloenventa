@@ -1,5 +1,6 @@
 // El agente: mira la foto, entiende lo que el vendedor dijo, pregunta solo lo que
 // afecta la venta y luego toma TODAS las decisiones creativas del video.
+import { sinNombre, hechoNegocio, tieneNombre } from './negocio.mjs';
 import { askJSON, validateSchema } from './llm.mjs';
 import { numberWords, wordNumbers } from './numbers.mjs';
 
@@ -273,6 +274,10 @@ VOZ:
 - Sin emojis en el video; con moderación en la publicación.
 - Marketplace: título claro (qué es + lo que lo distingue), descripción breve con los hechos, SIEMPRE con el precio si el vendedor lo dio, honesta, que cierre invitando a escribir. WhatsApp: como lo mandaría ella a sus clientas.
 
+NEGOCIO:
+- Si en HECHOS CONFIRMADOS viene «Nombre del negocio», es un dato que dio el vendedor: escríbelo tal cual (sin cambiarle ni una letra) en la descripción de Marketplace y en el mensaje de WhatsApp, de forma natural («Velas Luna: velas de soya hechas a mano»). El video ya lo muestra por su cuenta: no lo repitas en headline ni en los rótulos.
+- El nombre no autoriza nada más: ni «tienda», «sucursal», años de experiencia, calidad ni envíos que el vendedor no dijo.
+
 DETALLES TÉCNICOS:
 - En hero, headline y precio ya se muestran: subtitle aporta algo distinto, sin repetir el precio. En cta no repitas el precio en title.
 - Escenas de 1.8–3.2 s. No repitas el mismo motion en escenas seguidas.
@@ -359,8 +364,10 @@ export function changePrice(text = '') {
 // Hechos que valen después de los cambios que pidió el vendedor (todos, en orden; no solo el último).
 // → { facts, bannedPrices, price }: cada cambio es un hecho dicho por el vendedor; si alguno trae precio nuevo, ese es el vigente
 // y los anteriores quedan vetados como precio (si el encargo traía un solo precio; con varios no se adivina cuál sustituyó).
-export function factsWithChanges(sellerFacts = [], changes = []) {
+// `negocio` ({ nombre }): el nombre del negocio que dio el vendedor entra como un hecho más (si el analista no lo anotó ya).
+export function factsWithChanges(sellerFacts = [], changes = [], negocio = null) {
   const facts = [...sellerFacts, ...changes.map((c, i) => `Cambio ${i + 1} que pidió el vendedor: ${c}`)];
+  if (negocio?.nombre && !sellerFacts.some((f) => /negocio/i.test(f) && tieneNombre(f, negocio.nombre))) facts.unshift(hechoNegocio(negocio.nombre));
   const stated = changes.map(changePrice).filter(Boolean), price = stated.at(-1) || null;
   const bannedPrices = [];
   if (price) {
@@ -377,8 +384,11 @@ export function factsWithChanges(sellerFacts = [], changes = []) {
 // Además del valor se compara el PAPEL: una cifra mostrada como precio debe ser un precio del vendedor (o una cifra libre), y una
 // cantidad con unidad de medida debe traer la misma unidad. bannedPrices: precios que ya no valen (los sustituyó un cambio).
 // → [{ number, text, kind? }]  kind: 'precio' | 'unidad' cuando la cifra existe pero con otro papel.
-export function checkFacts(planData, facts, { banned = [], bannedPrices = [], sellerText = '' } = {}) {
-  let known = [...facts.flatMap((f) => numTokens(f)), ...facts.flatMap((f) => wordTokens(f)), ...wordTokens(sellerText)];
+// names: nombres propios que el vendedor dio (el de su negocio). Sus cifras («Café 1910», «Tres Marías») valen solo dentro del
+// nombre: se quitan de los textos y de los hechos antes de revisar, así que ni se rechazan ni autorizan un precio o una cantidad.
+export function checkFacts(planData, facts, { banned = [], bannedPrices = [], sellerText = '', names = [] } = {}) {
+  if (names.length) facts = facts.map((f) => sinNombre(f, names));
+  let known = [...facts.flatMap((f) => numTokens(f)), ...facts.flatMap((f) => wordTokens(f)), ...wordTokens(sinNombre(sellerText, names))];
   known = known.filter((k) => !banned.includes(k.n)); // segundo precio: no se publica aunque esté anotado
   known = known.filter((k) => !(bannedPrices.includes(k.n) && k.role !== 'cantidad')); // precio sustituido: ya no vale como precio
   const anyPrice = known.some((k) => k.role !== 'cantidad'); // si ninguna cifra se reconoce como precio, el precio está entre las cantidades sin unidad
@@ -389,7 +399,7 @@ export function checkFacts(planData, facts, { banned = [], bannedPrices = [], se
     ['', planData.listing.marketplace_title], ['', planData.listing.marketplace_description], ['', planData.listing.whatsapp_message]];
   const problems = [];
   for (const [field, text] of texts) {
-    const t = String(text || '');
+    const t = sinNombre(String(text || ''), names);
     for (const tok of numTokens(t)) {
       if (field === 'price_label' && tok.role === 'libre') tok.role = 'precio'; // en el rótulo del precio, una cifra suelta es el precio
       const same = known.filter((k) => k.n === tok.n);

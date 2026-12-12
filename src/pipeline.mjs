@@ -16,6 +16,7 @@ import { llmCost, veoCost } from './costs.mjs';
 import { runProc, checkAbort, isAbort } from './cancel.mjs';
 import ffmpegPath from 'ffmpeg-static';
 import { transcribe } from './transcribe.mjs';
+import { dichoConNegocio, nombresDe, tieneNombre, logoPathOf } from './negocio.mjs';
 import { animate } from './veo.mjs';
 
 export const AGENTES = {
@@ -27,15 +28,25 @@ export const AGENTES = {
   escenografo: 'Escenógrafo (respaldo): genera el lugar vacío donde se coloca el recorte del artículo (nunca toca el artículo)',
   hechos: 'Verificador de hechos: rechaza cualquier cifra, cualquier afirmación de estado o calidad y cualquier marca, modelo o especificación que el vendedor no dijo',
   render: 'Render: arma el video (imagen verificada + rótulos) con herramientas deterministas',
+  negocio: 'Identidad del negocio: pone el nombre y el logo que dio el vendedor, tal cual',
   fidelidad: 'Verificador de fidelidad: compara contra la foto ORIGINAL, con medición y con revisión de detalles, que sea el mismo artículo',
+  // Plantillas con personaje (src/presenter.mjs): `ugc` (con foto) y `presentador` (sin foto).
+  guionista: 'Guionista: escribe lo que dice el personaje (unos 8 segundos), solo con lo que el vendedor confirmó y sin hacerse pasar por él',
+  casting: 'Casting: crea la imagen del personaje FICTICIO que presenta el anuncio (no sostiene ni muestra el artículo)',
+  actor: 'Actuación: un modelo de video anima la imagen del personaje diciendo el guion',
+  escucha: 'Revisor del clip: transcribe lo que de verdad se dijo y mira los cuadros; si una cifra cambió o apareció algo que no debe, el clip no se usa',
 };
-const nota = (state, agente, hizo, porque, extra = {}) => { const n = { agente, rol: AGENTES[agente], hizo, porque, ...extra }; state.bitacora.push(n); state.onNote?.(n); };
+export const MUSIC_TIP = { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
+  why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
+  source: 'https://www.facebook.com/business/news/reels-creative-strategies' };
+export const nota = (state, agente, hizo, porque, extra = {}) => { const n = { agente, rol: AGENTES[agente], hizo, porque, ...extra }; state.bitacora.push(n); state.onNote?.(n); };
 
 // Paso 1: escuchar (si hay audio), ver la foto y entender lo dicho. Sin preguntas: lo que falta se sugiere.
 // `analyzer` y `cutter` se pueden sustituir en pruebas (misma firma que analyze y cutout).
-export async function start({ imagePath, sellerText, audioPath, workDir, log = () => {}, onNote, analyzer = analyze, cutter = cutout }) {
+// `negocio`: { nombre, logo } ya preparado (src/negocio.mjs → prepareNegocio); se guarda con el análisis para que «Cambiar algo» lo conserve.
+export async function start({ imagePath, sellerText, audioPath, workDir, log = () => {}, onNote, analyzer = analyze, cutter = cutout, negocio = null }) {
   await mkdir(workDir, { recursive: true });
-  const state = { imagePath, sellerText, workDir, trace: [], bitacora: [], onNote };
+  const state = { imagePath, sellerText, workDir, trace: [], bitacora: [], onNote, ...(negocio ? { negocio } : {}) };
   if (audioPath) {
     log('Escuchando tu audio…');
     const t = await transcribe(audioPath);
@@ -47,7 +58,7 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
   // Si el recorte falla o sale vacío, el anuncio NO se aborta: sin recorte se usa la foto original a cuadro completo.
   let cutError = null;
   const [a, cut] = await Promise.all([
-    analyzer({ imagePath, sellerText }),
+    analyzer({ imagePath, sellerText: dichoConNegocio(sellerText, negocio) }),
     cutter(imagePath, path.join(workDir, 'cutout.png'), { maxSide: 3200 }).catch((e) => { if (isAbort(e)) throw e; cutError = e; return null; }),
   ]);
   Object.assign(state, { analysis: a.data, cutout: cut });
@@ -55,6 +66,7 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
   const d = a.data;
   nota(state, 'analista', `Vi: ${d.item_name_guess}. El vendedor dijo ${d.seller_facts.length} hechos${d.seller_wishes?.length ? ` y pidió: ${d.seller_wishes.join('; ')}` : ''}.${d.tips?.length ? ` Sugerí: ${d.tips.map((t) => t.tip).join('; ')}.` : ''}`,
     'Solo lo que el vendedor dijo cuenta como dato de venta; lo que solo se ve sirve para encuadrar.', { ms: a.meta.ms });
+  notaNegocio(state);
   // Primera revisión de fidelidad: ¿el recorte del artículo salió completo?
   if (!cut) {
     state.cutout_check = { ok: false, sin_recorte: true, problems: ['no pude separar el artículo del fondo'] };
@@ -69,16 +81,36 @@ export async function start({ imagePath, sellerText, audioPath, workDir, log = (
   return state;
 }
 
+// Deja dicho en la bitácora qué se hará con la identidad del negocio (y si el logo no se pudo usar).
+export function notaNegocio(state) {
+  const n = state.negocio;
+  if (!n) return;
+  if (n.nombre || n.logo) nota(state, 'negocio', `El anuncio dice quién vende: ${n.nombre ? `«${n.nombre}»` : 'el logo del negocio'}${n.nombre && n.logo ? ', con su logo' : ''}.`, 'El nombre lo escribió el vendedor: cuenta como dato suyo. El logo se usa tal cual lo subió, solo reducido: ningún modelo lo redibuja.');
+  for (const t of n.notas || []) nota(state, 'negocio', t, 'Un logo que no se puede abrir no detiene el video.', { ok: false });
+}
+// La publicación siempre nombra al negocio si el vendedor dio el nombre (sin modelo: se añade tal cual si el director lo omitió).
+export function conNegocio(listing, negocio) {
+  const n = negocio?.nombre;
+  if (!n) return listing;
+  const out = { ...listing };
+  if (!tieneNombre(out.marketplace_description, n) && !tieneNombre(out.marketplace_title, n)) out.marketplace_description = `${String(out.marketplace_description || '').trim()}\n\n${n}`.trim();
+  if (!tieneNombre(out.whatsapp_message, n)) out.whatsapp_message = `${String(out.whatsapp_message || '').trim()}\n— ${n}`.trim();
+  return out;
+}
+// Marca del negocio para los render: { nombre, logoPath } o undefined.
+export const marcaDe = (state) => (state.negocio?.nombre || state.negocio?.logo ? { nombre: state.negocio.nombre || '', logoPath: logoPathOf(state.negocio, state.workDir) } : undefined);
+
 // Paso 2: dirigir, verificar, renderizar y volver a verificar. Al final el vendedor solo aprueba o pide un cambio.
-export async function finish(state, { log = () => {}, planOverride, reusePlate = false, ask } = {}) {
+// `directed`: resultado de direct() ya calculado (lo usa src/presenter.mjs cuando el camino con personaje cae al respaldo): no se repite.
+export async function finish(state, { log = () => {}, planOverride, reusePlate = false, ask, directed } = {}) {
   checkAbort();
-  const { p, problems, claims, facts, omitidos } = await direct(state, { log, planOverride, ask });
+  const { p, problems, claims, facts, omitidos } = directed || await direct(state, { log, planOverride, ask });
   // Si los hechos ya impiden entregar, no se gasta en imagen, Veo ni FFmpeg: el rechazo es un resultado válido, sin MP4.
   if (problems.length || !claims.ok) {
     nota(state, 'hechos', 'Detuve la entrega antes de hacer el video: los textos no pasaron la revisión.', 'Es mejor no entregar que entregar un anuncio con un dato que el vendedor no dijo. No se generó imagen ni video.', { ok: false });
     // Lo que hubiera de una versión anterior en la carpeta de trabajo ya no corresponde a este plan.
     for (const f of ['video.mp4', 'video.jpg', 'publicacion.txt']) await unlink(path.join(state.workDir, f)).catch(() => {});
-    const result = { entregable: false, rechazo: 'hechos', sugerencias: state.analysis.tips || [], facts, plan: p.data, fact_check: { ok: false, problems, claims }, cutout_check: state.cutout_check,
+    const result = { entregable: false, rechazo: 'hechos', ...(state.negocio ? { negocio: state.negocio } : {}), sugerencias: state.analysis.tips || [], facts, plan: p.data, fact_check: { ok: false, problems, claims }, cutout_check: state.cutout_check,
       fidelity: { ok: null, omitida: true }, video: null, trace: state.trace, bitacora: state.bitacora };
     await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
     return result;
@@ -96,6 +128,12 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   if (!out) out = await legacyPath(state, p, { log, reusePlate });
   const { video, fidelity } = out;
   fidelity.respaldo = respaldo;
+  // Marca del negocio (si el vendedor la dio): se estampa al final, cuando el artículo ya se midió, en una esquina que no lo toca.
+  const marca = marcaDe(state);
+  if (marca && video?.path) {
+    const { stampBrand } = await import('./ugc-render.mjs');
+    if (await stampBrand(video.path, marca, path.join(state.workDir, 'render'))) { video.marca = { nombre: !!marca.nombre, logo: !!marca.logoPath }; nota(state, 'render', 'Puse la marca del negocio en una esquina del video.', 'El anuncio dice quién vende. El logo es el archivo del vendedor, solo reducido.'); }
+  }
 
   // Los verificadores mandan: si quedaron cifras sin confirmar o el artículo cambió, el video NO se entrega.
   const entregable = problems.length === 0 && claims.ok && fidelity.ok === true;
@@ -104,11 +142,9 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
   const sugerencias = [
     ...(state.analysis.tips || []),
     ...(omitidos ? [BRAND_TIP] : []), // lo omitido se sugiere, sin nombrar la marca supuesta
-    { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
-      why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
-      source: 'https://www.facebook.com/business/news/reels-creative-strategies' },
+    MUSIC_TIP,
   ];
-  const result = { entregable, sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0 && claims.ok, problems, claims }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
+  const result = { entregable, ...(state.negocio ? { negocio: state.negocio } : {}), sugerencias, facts, plan: p.data, fact_check: { ok: problems.length === 0 && claims.ok, problems, claims }, cutout_check: state.cutout_check, fidelity, video, trace: state.trace, bitacora: state.bitacora };
   await writeFile(path.join(state.workDir, 'result.json'), JSON.stringify(result, null, 2));
   await writeFile(path.join(state.workDir, 'bitacora.md'), '# Bitácora de los agentes\n\n' + state.bitacora.map((b, i) => `${i + 1}. **${b.rol.split(':')[0]}**${b.ok === false ? ' ⚠️' : ''} — ${b.hizo}\n   _Por qué:_ ${b.porque}`).join('\n') + '\n');
   await writeFile(path.join(state.workDir, 'publicacion.txt'), `${p.data.listing.marketplace_title}\n\n${p.data.listing.marketplace_description}\n\n— WhatsApp —\n${p.data.listing.whatsapp_message}\n\n— Para que rinda más —\n${sugerencias.map((t) => `• ${t.tip}. ${t.why}`).join('\n')}\n`);
@@ -121,16 +157,17 @@ export async function finish(state, { log = () => {}, planOverride, reusePlate =
 export async function direct(state, { log = () => {}, planOverride, ask = askJSON } = {}) {
   state.bitacora ||= []; state.trace ||= [];
   // Hechos = lo que dijo en el encargo + TODOS los cambios que ha pedido después (acumulados, no solo el último).
-  const { facts, bannedPrices, price: precioVigente } = factsWithChanges(state.analysis.seller_facts, state.changes || []);
+  const { facts, bannedPrices, price: precioVigente } = factsWithChanges(state.analysis.seller_facts, state.changes || [], state.negocio);
+  const dicho = dichoConNegocio(state.sellerText, state.negocio); // para el director y los revisores, el nombre del negocio es algo que el vendedor dijo
   const makePlan = (a) => plan0({ ...a, ask });
   log('Decidiendo cómo presentarlo…');
   // Marca, modelo o especificación que el analista vio en la foto y el vendedor NO dijo: términos vetados, sin modelo.
-  const vetados = unstatedTerms(state.analysis, state.sellerText);
+  const vetados = unstatedTerms(state.analysis, dicho);
   const omitidos = vetados.some((x) => x.kind === 'marca' || x.kind === 'modelo'); // solo entonces se sugiere «escríbeme la marca o el modelo»
-  let p = planOverride ? { data: planOverride, meta: { label: 'director (plan reusado)', ms: 0 } } : await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts });
+  let p = planOverride ? { data: planOverride, meta: { label: 'director (plan reusado)', ms: 0 } } : await makePlan({ sellerText: dicho, analysis: state.analysis, facts });
   // Dos precios para lo mismo («400 o lo menos 350»): se publica el primero; el segundo queda vetado para el verificador.
   const banned = secondPrices(state.sellerText);
-  const numOpts = { banned, bannedPrices, sellerText: state.sellerText };
+  const numOpts = { banned, bannedPrices, sellerText: state.sellerText, names: nombresDe(state.negocio) };
   let problems = checkFacts(p.data, facts, numOpts);
   if (precioVigente) nota(state, 'hechos', `El vendedor cambió el precio: ahora vale $${precioVigente}${bannedPrices.length ? ` y el anterior (${bannedPrices.map((n) => '$' + n).join(', ')}) ya no puede aparecer` : ''}.`, 'Los cambios que pidió el vendedor se acumulan: uno nuevo no borra los anteriores.');
   state.trace.push({ ...p.meta, label: p.meta.label === 'plan' ? 'director' : p.meta.label, cost_usd: planOverride ? 0 : llmCost(p.meta) });
@@ -140,7 +177,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
     log('  cifras no confirmadas: ' + problems.map((x) => x.number).join(', '));
     nota(state, 'hechos', `Rechacé el plan: usaba cifras que el vendedor no dio (${problems.map((x) => x.number).join(', ')}). Se lo regresé al director.`, 'Un dato inventado en un anuncio es un reclamo seguro.', { ok: false });
     log('Revisando que no haya datos inventados…');
-    p = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
+    p = await makePlan({ sellerText: dicho, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: no uses estas cifras, no fueron confirmadas: ${problems.map((x) => x.number).join(', ')})`] });
     problems = checkFacts(p.data, facts, numOpts);
     state.trace.push({ ...p.meta, label: 'director (2.º intento)', cost_usd: llmCost(p.meta) });
   }
@@ -154,7 +191,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
   const claims = { ok: true, checked: false, unsupported: [], removed: [], left: [] };
   if (process.env.PEV_CLAIMS !== 'off') {
     const review = async (label) => {
-      const c = await checkClaims({ planData: p.data, facts, sellerText: state.sellerText, ask });
+      const c = await checkClaims({ planData: p.data, facts, sellerText: dicho, ask });
       state.trace.push({ ...c.meta, label, cost_usd: llmCost(c.meta) });
       const found = c.data.unsupported.map((x) => ({ phrase: x.phrase, field: x.field, kind: x.kind === 'dato' ? 'dato' : 'estado' }));
       // Revisión sin modelo: los términos vetados que sigan en lo que ve el comprador se rechazan aunque el revisor no los marque.
@@ -168,7 +205,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
       claims.checked = true; claims.first = uns;
       if (uns.length && !planOverride) {
         nota(state, 'hechos', `Rechacé el plan: afirmaba cosas que el vendedor no dijo (estado, calidad, marca, modelo, especificación, envíos o entrega): ${lista(uns)}. Se lo regresé al director.`, 'Que algo se vea en la foto no lo vuelve un hecho: si el comprador recibe otra cosa, el reclamo es para el vendedor.', { ok: false });
-        const p2 = await makePlan({ sellerText: state.sellerText, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo, especificaciones, envíos, entrega, pago o garantía: ${lista(uns)})`] });
+        const p2 = await makePlan({ sellerText: dicho, analysis: state.analysis, facts: [...facts, `(NOTA INTERNA: el revisor rechazó esto porque el vendedor NO lo dijo; no lo uses ni nada parecido sobre estado, calidad, marca, modelo, especificaciones, envíos, entrega, pago o garantía: ${lista(uns)})`] });
         state.trace.push({ ...p2.meta, label: 'director (corrección de afirmaciones)', cost_usd: llmCost(p2.meta) });
         const numbers2 = checkFacts(p2.data, facts, numOpts);
         if (numbers2.length <= problems.length) { p = p2; problems = numbers2; uns = await review('verificador de afirmaciones (2.º intento)'); } // si el nuevo plan trae cifras inventadas, se conserva el anterior y se limpian sus frases
@@ -207,6 +244,7 @@ export async function direct(state, { log = () => {}, planOverride, ask = askJSO
     p.data.listing.marketplace_description = p.data.listing.marketplace_description.trim() + ` Precio: ${p.data.price_label}.`;
     nota(state, 'hechos', `A la descripción le faltaba el precio; lo agregué (${p.data.price_label}).`, 'Una publicación sin precio recibe preguntas en vez de compradores.');
   }
+  p.data.listing = conNegocio(p.data.listing, state.negocio);
   // Revisión final, sin modelo, de TODOS los textos (incluido el rótulo del precio) tal como quedaron después de cada corrección.
   problems = checkFacts(p.data, facts, numOpts);
   for (const u of checkUnstated(p.data, vetados)) if (!claims.left.includes(u.phrase)) { claims.left.push(u.phrase); claims.ok = false; }

@@ -9,8 +9,11 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - El vendedor le EXPLICA un encargo al creador de contenido («vendo esto, cuesta tanto, quiero que el video haga esto»). El agente es el creador, no el comprador.
 - Gancho: no hacemos «el video más bonito» ni solo lo que el cliente pide, sino el que RINDE: plantillas basadas en los anuncios con mejor desempeño real. Lo que el cliente no sabe que quiere, pero necesita.
 - No solo productos físicos: también servicios (abogado, consultoría), donde puede no haber foto de producto.
-- Varios tipos de anuncio (meta: 3 formatos populares con variaciones). UGC con avatar (Saúl lo quiere, 10-dic noche): primero se crea la IMAGEN del personaje ficticio con un «molde» fijo (encuadre, luz, pose) y rasgos distintos por cliente, y luego un modelo de video anima esa imagen con el guion. En prueba (`scripts/avatar-flow-test.mjs`); aún no es parte del pipeline.
-- Sonido: sin decidir. Idea: entregar el video y sugerir qué música ponerle en la red social.
+- Varios tipos de anuncio (meta: 3 formatos populares con variaciones). UGC con avatar (Saúl lo quiere, 10-dic noche): primero se crea la IMAGEN del personaje ficticio con un «molde» fijo (encuadre, luz, pose) y rasgos distintos por cliente, y luego un modelo de video anima esa imagen con el guion. Desde el 11-dic es la plantilla por defecto (`src/presenter.mjs`).
+- Sonido: los videos con personaje traen voz; la música se sugiere, no se añade.
+- Cliente ideal (decisión de Saúl, 11-dic tarde): dueños de negocios chicos y emprendedores que quieren hacer sus propios anuncios (velas, café, manualidades, comida un poco más premium, clases, servicios), no quien vende un artículo usado suelto ni gente de marketing. Sigue siendo para personas sin conocimiento técnico. Los ejemplos de la portada y del demo deben ser de ese tipo de negocio, con nombre (y logo si lo hay) del negocio.
+- Plantillas (11-dic tarde): `ugc` (personaje ficticio habla a cámara + foto real del artículo; default con foto), `presentador` (sin foto, servicios) y `producto` (la anterior, solo respaldo). Modelo de video: Veo 3.1 Lite (~US$0.60 por video, estimado de lista).
+- El video demo se graba con la herramienta real (pantalla real y resultados reales del producto); otros modelos solo para tomas de ambiente, nunca para lo que se muestre como resultado del producto.
 - Para la entrega del Deskathon manda lo que ya funciona de punta a punta; lo demás es ruta.
 
 ## Reglas del proyecto
