@@ -45,7 +45,7 @@ Música (hoy solo se sugiere), más formatos de anuncio, cobro y cuentas de usua
 |---|---|---|
 | Video de unos 10 s, voz, etiqueta «Personaje creado con IA», foto sin redibujar | `README.md`, `src/presenter.mjs`, `src/ugc-render.mjs`, `web/app.js` | Verificado en el repo |
 | Regla sin modelo para cifras; revisor de la grabación | `src/agent.mjs` (`checkFacts`), `src/presenter.mjs` (`reviewClip`) | Verificado |
-| 2–3 min, ~US$0.65, 129 s, 1:41, 23 s en iPhone | Dato del coordinador (12-dic) | En el repo constan 121–203 s y US$0.60–0.65 estimados (`docs/proceso-ia.md`, 11-dic); los datos del video no son verificables en el repo |
+| 2–3 min, ~US$0.65, 129 s, 1:29, 23 s en iPhone | Dato del coordinador (12-dic) | En el repo constan 121–203 s y US$0.60–0.65 estimados (`docs/proceso-ia.md`, 11-dic); los datos del video no son verificables en el repo |
 | Tomas de interfaz = repetición acelerada de una corrida real | Dato del coordinador (12-dic) | Se dice tal cual |
 | Dos paneles v0.2.0, 5 acciones | `deska/*/panel.json`, `deska/README.md` | Verificado |
 | Enviados al Marketplace; llamadas por MCP desde un agente | Dato del coordinador | Sin constancia en `docs/proceso-ia.md` |

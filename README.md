@@ -16,6 +16,8 @@ Un video vertical de unos 10 segundos (1080×1920) y el texto para publicarlo:
 
 ## Pruébalo
 
+Video demo (1:29): https://youtu.be/R5ynl3s2Di4
+
 https://www.ponloenventa.com — abierto durante la evaluación del Deskathon (con tope diario de videos); después volverá a pedir código de acceso. La página dice «unos 3 minutos» por video.
 
 En tu computadora, sin llave ni llamadas a modelos: ver «Probar» más abajo (`npm test`, `npm run demo:fake`, `npm run start:fake`).

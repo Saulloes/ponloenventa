@@ -1,5 +1,7 @@
 # Guion del video demo — Ponlo en venta
 
+> Nota del 12-dic: este fue el guion de trabajo. El video final (1:29, https://youtu.be/R5ynl3s2Di4) cambió durante el montaje: no muestra la toma del rechazo ni el recorrido por GitHub, y cierra con una sola tarjeta. Lo que se entregó está descrito en `docs/pitch/entrega-formulario.md`.
+
 Escrito el 11-dic-2026 (noche), con el producto que está en producción hoy. Sustituye a `docs/pitch/demo-guion.md` y a `docs/demo-guion.md` (flujo y textos de botones anteriores).
 
 - Formato: horizontal 16:9, 1920×1080.
