@@ -1,61 +1,76 @@
 # Ponlo en venta — Deskathon 2026
 
-**Toma una foto, di qué vendes, y recibe un video listo para publicar.**
+**Sube una foto de lo que vendes, cuenta de tu negocio y recibe un anuncio en video con voz, listo para publicar.**
 
-Para dueños de negocios chicos y emprendedores (velas, café, repostería, clases, servicios)
-que quieren hacer sus propios anuncios para Facebook o WhatsApp y no saben de diseño, edición ni prompts.
+Para dueños de negocios chicos y emprendedores (velas, café, cerámica, repostería, clases, servicios) que quieren hacer sus propios anuncios para Facebook, Instagram y WhatsApp y no saben de diseño, edición ni prompts.
 
-**Desde el 11-dic** el anuncio por defecto es un video con un personaje ficticio que presenta el producto a cámara
-(plantilla `ugc`: guionista → revisor de datos → casting → actor → revisor de la grabación → editor), con la foto real
-del artículo en pantalla y el nombre y logo del negocio. Sin foto (servicios) se usa la plantilla `presentador`.
-La plantilla anterior (`producto`, descrita abajo) queda como respaldo si el personaje falla. El revisor de la grabación
-transcribe lo que dijo el personaje y lo compara con el guion: si una cifra cambió, el clip se descarta.
+## Qué entrega
+
+Un video vertical de unos 10 segundos (1080×1920) y el texto para publicarlo:
+
+- Un **personaje ficticio** habla a cámara, con voz en español de México, y presenta el producto. El video lleva la etiqueta «Personaje creado con IA». El personaje presenta; no se hace pasar por el vendedor.
+- La **foto real** del artículo aparece en una tarjeta y en el cierre, tal cual: ningún modelo la redibuja.
+- Subtítulos con el guion ya revisado, y el **nombre y logo del negocio** (opcionales; se recuerdan en el teléfono). El precio también es opcional.
+- **Sin foto** (servicios) funciona: plantilla `presentador`.
+- Si el camino con personaje falla, se entrega la plantilla anterior (`producto`, hecha solo con la foto) como respaldo.
+
+## Pruébalo
+
+https://www.ponloenventa.com — pide un código de acceso, que va en la entrega del Deskathon. La página dice «unos 3 minutos» por video.
+
+En tu computadora, sin llave ni llamadas a modelos: ver «Probar» más abajo (`npm test`, `npm run demo:fake`, `npm run start:fake`).
 
 ## Los agentes y cómo se pasan el trabajo
-**Pruébalo desde el celular:** https://www.ponloenventa.com (pide un código de acceso, que va en la entrega del Deskathon; el video tarda unos 3 minutos).
 
-No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo.
-Cada uno deja una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
+No es un chat: el vendedor da una foto y cuenta qué vende, y un equipo de agentes hace el trabajo completo. La pantalla de espera muestra al equipo en vivo: el guion, la cara del personaje, los veredictos de los revisores y sus rechazos. Cada agente deja además una línea en la bitácora (`out/<caso>/bitacora.md`) con qué hizo y por qué.
 
 ```mermaid
 flowchart LR
-  V([Vendedor:<br/>foto + lo que cuenta]) --> A[Analista<br/>separa lo que SE VE<br/>de lo que se DIJO]
-  A --> D[Director<br/>escenas, textos<br/>y explica por qué]
-  D --> H{Verificadores de hechos<br/>y de afirmaciones<br/>¿lo dijo el vendedor?}
-  H -- no: se regresa<br/>(un reintento) --> D
-  H -- sí --> F[Fotógrafo de estudio<br/>rehace la foto casera]
-  F --> M{Verificador<br/>¿es el MISMO artículo?<br/>proporción + silueta + juez}
-  M -- no: otro intento --> F
-  M -- sí --> C[Camarógrafo<br/>le da movimiento con Veo]
-  C --> M2{¿El movimiento<br/>lo cambió?}
-  M2 -- no --> R[Editor<br/>arma el video]
-  M2 -- sí: foto fija --> R
-  M -- no, dos veces --> K{Revisor del recorte<br/>¿limpio y entero?}
-  K -- sí --> S[Escenógrafo + recorte<br/>píxeles reales sobre<br/>un lugar generado]
-  K -- no --> O[Foto original<br/>a cuadro completo]
-  S --> R
-  O --> R
-  R --> F2{Verificador<br/>de fidelidad final}
-  F2 -- igual --> E([Video + publicación<br/>+ sugerencias])
-  F2 -- cambió --> X([No se entrega])
+  V([Vendedor:<br/>foto + lo que cuenta<br/>+ nombre y logo]) --> A[Analista<br/>separa lo que SE VE<br/>de lo que se DIJO]
+  A --> D[Director<br/>título, precio, cierre<br/>y publicación]
+  A --> G[Guionista<br/>lo que dice el personaje]
+  G --> H{Revisor de datos<br/>¿cifras y compromisos<br/>los dijo el vendedor?}
+  H -- no: se regresa<br/>un reintento --> G
+  D --> H
+  H -- sí --> C[Casting<br/>imagen del personaje,<br/>revisada]
+  C --> AC[Actor<br/>Veo 3.1 Lite anima<br/>la imagen con voz]
+  AC --> R{Revisor de la grabación<br/>transcribe el clip:<br/>¿cifras = guion?}
+  R -- no: toma descartada,<br/>se repite --> AC
+  R -- sí --> E[Editor<br/>clip + foto real<br/>+ subtítulos + marca]
+  E --> F{Revisor de tu artículo<br/>y de lo que se dibuja}
+  F -- pasa --> OUT([Video + publicación<br/>+ sugerencias])
+  F -- no --> X([No se entrega])
+  R -- falla dos veces --> P[Respaldo:<br/>plantilla producto]
+  P --> OUT
 ```
 
-| Agente | Qué decide | Código |
+| Agente | Qué decide o revisa | Código |
 |---|---|---|
-| Oído (extra) | Transcribe una nota de voz tal como se dijo; en la web se usa el dictado del teléfono | `src/transcribe.mjs` |
-| Analista | Qué se ve, qué dijo el vendedor, qué pidió y qué le conviene agregar (sugerencias, sin preguntas) | `src/agent.mjs` → `analyze` |
-| Director | Orden de escenas, textos con la voz del vendedor; explica sus decisiones | `src/agent.mjs` → `plan` |
-| Verificador de hechos | Rechaza cifras que el vendedor no dijo (con dos precios, vale el primero) y regresa el plan | `src/agent.mjs` → `checkFacts` |
-| Verificador de afirmaciones | Quita juicios de estado o calidad que el vendedor no dijo («impecable», «sin desgaste») | `src/agent.mjs` |
-| Fotógrafo de estudio | Rehace la foto casera como foto de estudio, con la original como referencia | `src/studio.mjs` |
-| Verificador «mismo artículo» | Compara la foto de estudio y el clip contra la original; si cambió, se descarta | `src/fidelity.mjs` → `checkSameItem` |
-| Camarógrafo | Anima la foto de estudio con Veo; se mide en varios instantes | `src/pipeline.mjs` + `src/veo.mjs` |
-| Revisor del recorte / Escenógrafo | Respaldo: recorte real sobre un lugar generado, o la foto original completa | `src/cutout.mjs`, `src/pipeline.mjs` |
-| Editor | Arma el video vertical con rótulos (FFmpeg) | `src/render.mjs` |
+| Analista | Qué se ve, qué dijo el vendedor, qué pidió y qué le conviene agregar (sugerencias, sin preguntas). Sin foto, solo lee el encargo | `src/agent.mjs` → `analyze`; `src/presenter.mjs` → `startService` |
+| Director | Título, precio, cierre y texto de la publicación; explica sus decisiones | `src/pipeline.mjs` → `direct` |
+| Guionista | Lo que dice el personaje (máximo 22 palabras) y quién es el personaje | `src/presenter.mjs` → `writeScript` |
+| Revisor de datos | Regresa el guion si trae cifras, marca, estado o compromisos (envíos, garantía, pago) que el vendedor no dijo, o si el personaje habla como si fuera el vendedor | `src/agent.mjs` → `checkFacts`, `checkClaims`; `src/presenter.mjs` → `personaClaims` |
+| Casting | Crea la imagen del personaje con un molde fijo (encuadre, luz, pose) y la revisa: una persona adulta, manos vacías, sin texto | `src/presenter.mjs` → `casting` |
+| Actor | Veo 3.1 Lite anima esa imagen con voz (8 s) | `src/presenter.mjs` → `acting`; `src/veo.mjs` |
+| Revisor de la grabación | Transcribe lo que dijo el personaje y lo compara con el guion; mira 3 cuadros. Si una cifra cambió, la toma se descarta | `src/presenter.mjs` → `reviewClip` |
+| Editor | Arma el video: clip, foto real en tarjeta, subtítulos, nombre y logo, cierre | `src/ugc-render.mjs` |
+| Revisor de tu artículo | Confirma que el artículo en pantalla es la foto del vendedor sin modificar y repite la revisión de cifras sobre lo que se dibuja | `src/presenter.mjs`, `src/fidelity.mjs` |
 
-Entrega: MP4 vertical 1080×1920 + título y descripción para Marketplace + mensaje de WhatsApp.
+Director y guionista trabajan al mismo tiempo; el clip con voz, que es lo que más cuesta, espera a que todo el texto esté revisado.
+
+### Resultados del 11-dic (flujo actual)
+
+| Prueba | Resultado | Fuente |
+|---|---|---|
+| Lote de 6 negocios con nombre y logo | 4 de 6 a la primera. Un fallo por cuota (429) y otro por una palabra tartamudeada que el revisor no detectó entonces (desde las 21 h sí la rechaza). Repetidos: 2 de 2 | `docs/proceso-ia.md`, 11-dic 19:00 |
+| Lote de 6 ejemplos, en fila | 6 de 6, 121–145 s. Lanzados a la vez, 3 fallaron por cuota | `docs/proceso-ia.md`, 11-dic 17:10 |
+| El personaje sostiene el artículo | 0 de 9 pasaron la revisión de fidelidad. Camino apagado | `docs/proceso-ia.md`, 11-dic 16:20 |
+| Pruebas reales en producción | Con foto y logo: `listo`, 451 s porque competía por cuota con un lote local. Sin foto: `listo` en 151 s; «Cambiar algo» sobre ese video: `listo` en 133 s | `docs/proceso-ia.md`, 11-dic 18:40 y 19:25 |
+| Costo | ~US$0.60–0.65 por video, estimado con precio de lista (no leído de Billing) | `docs/proceso-ia.md`, 11-dic 16:45 y 17:10 |
 
 ## Fidelidad
+Esta sección describe la plantilla `producto` (respaldo). En el anuncio con personaje el artículo es la foto del vendedor tal cual y el personaje no lo toca.
+
 El anuncio muestra EL artículo del vendedor, no uno parecido. Hay tres caminos, del más vistoso al más seguro:
 1. **Foto de estudio**: un modelo de imagen rehace la foto casera (fondo, luz, encuadre) y un verificador la compara contra la original (proporción, silueta y un juez visual). Solo se usa si es el mismo artículo; se reintenta una vez.
 2. **Recorte + composición**: los píxeles reales del artículo sobre un fondo generado, si un revisor confirma que el recorte está limpio y entero.
@@ -121,9 +136,9 @@ CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-se
 
 ## Material de prueba
 `samples/raquetas/foto.jpg`: «Wilson tennis rackets Clash 100 and Blade 98», por Jjanhone,
-- `web/ejemplos/neg-*`: ejemplos de la portada. La vela es de un negocio real (Espíritu Creative Art) que autorizó usar su foto, nombre y logo. Los demás negocios (Café Tres Cumbres, Barro Lento, Horno Nube, Miss Karla, Estudio Violeta) son ficticios: foto y logo generados con `gemini-3-pro-image`; los videos salieron del pipeline (`scripts/ugc.mjs`).
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0), vía Wikimedia Commons.
 El vendedor y el precio del caso son ficticios.
+- `web/ejemplos/neg-*`: ejemplos de la portada. La vela es de un negocio real (Espíritu Creative Art) que autorizó usar su foto, nombre y logo. Los demás negocios (Café Tres Cumbres, Barro Lento, Horno Nube, Miss Karla, Estudio Violeta) son ficticios: foto y logo generados con `gemini-3-pro-image`; los videos salieron del pipeline (`scripts/ugc.mjs`).
 
 ## Estructura
 - `src/agent.mjs` — analista, director y verificador de hechos
@@ -153,7 +168,7 @@ El vendedor y el precio del caso son ficticios.
 - Todo pasa por `runJob` (`src/job.mjs`): la web, el lote de pruebas y los scripts usan el mismo motor.
 
 ## Lote de pruebas
-Última corrida versionada: [docs/lote-r2/reporte.md](docs/lote-r2/reporte.md) — pasan 10 de 10 las comprobaciones automáticas (la anterior, 8 de 10: [comparación](docs/lote-r2/compara-r1-vs-r2.md)); un agente juez calificó los videos en 26.2/30 y sus hallazgos están en `docs/proceso-ia.md`. Ojo: en esa corrida el caso `guitarra` publicó una marca que el vendedor no dijo; el juez lo detectó y ya está corregido (lo no dicho no se publica), pero la hoja guardada es la de antes del arreglo.
+Última corrida versionada: [docs/lote-r2/reporte.md](docs/lote-r2/reporte.md) — **resultado histórico del flujo anterior (plantilla `producto`, 10–11 dic)**: pasan 10 de 10 las comprobaciones automáticas (la anterior, 8 de 10: [comparación](docs/lote-r2/compara-r1-vs-r2.md)); un agente juez calificó los videos en 26.2/30 y sus hallazgos están en `docs/proceso-ia.md`. Ojo: en esa corrida el caso `guitarra` publicó una marca que el vendedor no dijo; el juez lo detectó y ya está corregido (lo no dicho no se publica), pero la hoja guardada es la de antes del arreglo.
 
 `npm run eval -- --tag nombre` (con modelos: cuesta y necesita llave) corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, dictamen de hechos y de fidelidad, precio en los textos que el video dibuja, cuadro final, tiempo y costo estimado). Termina con código 1 si algún caso no pasa. `--compare A B` compara dos corridas. `npm run eval:fake` no llama al motor: copia a todos los casos un resultado ya hecho (`PEV_EVAL_FAKE_DIR`, por ejemplo `out/raquetas-simulado` después de `npm run demo:fake`) y solo valida hojas, reporte y reglas. Los reportes versionados (r1, r2) son anteriores a estas reglas más estrictas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
 

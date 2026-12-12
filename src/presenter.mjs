@@ -74,18 +74,67 @@ export function spokenNumbers(text) {
   const b = numberWords(text).filter((n) => n.value >= 2 && n.text !== 'par').map((n) => String(n.value));
   return [...new Set([...a, ...b])].sort();
 }
+// Cifras que son parte del nombre del negocio; «1910» también se dice «diecinueve diez».
+const ownNumbers = (names = []) => new Set(names.flatMap((n) => spokenNumbers(n)).flatMap((n) => (/^\d{4}$/.test(n) ? [n, String(+n.slice(0, 2)), String(+n.slice(2))] : [n])));
 // Lo dicho contra el guion: cifras idénticas y, además, que de verdad sea el mismo texto (palabras del guion que se oyen).
 // names: las cifras que son parte del nombre del negocio («Café 1910») no se comparan: la voz puede decirlas de varias formas.
 export function compareSpoken(script, heard, { names = [] } = {}) {
-  const propias = new Set(names.flatMap((n) => spokenNumbers(n)).flatMap((n) => (/^\d{4}$/.test(n) ? [n, String(+n.slice(0, 2)), String(+n.slice(2))] : [n]))); // «1910» también se dice «diecinueve diez»
+  const propias = ownNumbers(names);
   const a = spokenNumbers(script).filter((n) => !propias.has(n)), b = spokenNumbers(heard).filter((n) => !propias.has(n));
   const sw = [...new Set(fold(script).match(/[a-zñ]{4,}/g) || [])], hw = new Set(fold(heard).match(/[a-zñ]{4,}/g) || []);
   const overlap = sw.length ? sw.filter((w) => hw.has(w)).length / sw.length : 1;
   const numbersOk = a.length === b.length && a.every((n, i) => n === b[i]);
-  return { ok: numbersOk && overlap >= 0.6, numbersOk, script_numbers: a, heard_numbers: b, overlap: +overlap.toFixed(2) };
+  // Tartamudeo o palabra deformada («Conchanchas» por «Conchas»): una palabra oída que no está en el guion, empieza igual que una del guion y es 2+ letras más larga.
+  const stutter = [...hw].filter((w) => !sw.includes(w) && sw.some((x) => w.length >= x.length + 2 && w.slice(0, 4) === x.slice(0, 4) && !sw.some((y) => y.startsWith(w.slice(0, x.length + 1)))));
+  return { ok: numbersOk && overlap >= 0.6 && !stutter.length, numbersOk, script_numbers: a, heard_numbers: b, overlap: +overlap.toFixed(2), ...(stutter.length ? { stutter } : {}) };
 }
 // El guion con la forma de un plan, para pasarlo por checkFacts / checkClaims / stripClaims tal cual existen.
 const scriptPlan = (guion) => ({ headline: '', price_label: '', scenes: [{ type: 'hero', title: guion, subtitle: '', bullets: [] }], listing: { marketplace_title: '', marketplace_description: '', whatsapp_message: '' } });
+
+// ---------- Lo DICHO en el clip contra los hechos del vendedor (sin modelo) ----------
+// El modelo de video puede AÑADIR algo al guion («con garantía», «envíos a todo México»). Compromisos por familia: cada término
+// oído vale solo si el guion ya aprobado trae uno de la misma familia con la misma raíz (el transcriptor cambia terminaciones:
+// «entregan el centro» por «entrega en el centro») o si el vendedor lo dijo con sus palabras y sin negarlo («no hago envíos»).
+const COMPROMISOS = [
+  ['envíos', /(?<![a-zñ0-9])(envios?|enviamos|envian|enviarl[oa]s?|se envian?|paqueteria|mensajeria|a todo mexico|a toda la republica|a todo el pais)(?![a-zñ0-9])/g],
+  ['entrega', /(?<![a-zñ0-9])(entregas?|entregan|entregamos|entrego|entregar|a domicilio|punto medio)(?![a-zñ0-9])/g],
+  ['garantía', /(?<![a-zñ0-9])(garantias?|garantizad[oa]s?|garantizan?|devolucion(?:es)?|reembolsos?)(?![a-zñ0-9])/g],
+  ['formas de pago', /(?<![a-zñ0-9])(transferencias?|tarjetas?|efectivo|meses sin intereses|contra entrega|depositos?|pagos? con|pagos? en|se aceptan? pagos?)(?![a-zñ0-9])/g],
+  ['ofertas', /(?<![a-zñ0-9])(ofertas?|negociables?|descuentos?|promocion(?:es)?|rebajas?|gratis|de regalo|2x1|dos por uno)(?![a-zñ0-9])/g],
+];
+const raiz = (w) => w.replace(/^se /, '').slice(0, 4);
+// → [{ tipo, frase, at }] términos de compromiso en un texto (posición en el texto sin acentos).
+export function commitments(text) {
+  const t = fold(text), out = [];
+  for (const [tipo, re] of COMPROMISOS) for (const m of t.matchAll(re)) out.push({ tipo, frase: m[0], at: m.index });
+  return out;
+}
+const NEGADO = /(?<![a-zñ])(no|sin|ni|tampoco|nunca)(?![a-zñ])[^.,;!?\n]{0,24}$/;
+// La oración de `text` que trae `needle` (ya sin acentos) como palabra completa, acotada para citarla en una nota.
+function oracion(text, needle) {
+  const re = new RegExp(`(?<![a-zñ0-9])${needle.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![a-zñ0-9])`);
+  const s = String(text || '').split(/(?<=[.!?…])\s+/).find((x) => re.test(fold(x))) || String(text || '');
+  const t = s.replace(/["“”«»]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > 120 ? t.slice(0, 117).replace(/\s+\S*$/, '') + '…' : t;
+}
+// Lo que se OYE y el vendedor no dio: cifras (checkFacts), compromisos, marca/modelo no dichos (checkUnstated) y primera persona.
+// Lo que ya venía en el guion aprobado no se vuelve a juzgar aquí (eso ya pasó su revisión); solo lo añadido.
+// → { ok, cifras, compromisos: [{ tipo, frase }], datos, persona, citas: [oraciones oídas con el problema] }
+export function spokenUnsaid({ guion, heard, facts = [], sellerText = '', numOpts = {}, names = [], vetados = [], allowFirstPerson = false }) {
+  const propias = ownNumbers(names), delGuion = new Set(spokenNumbers(guion));
+  const cifras = [...new Set(checkFacts(scriptPlan(heard), facts, numOpts).map((x) => String(x.number)))]
+    .filter((n) => { const v = spokenNumbers(n); return !v.length || !v.every((x) => propias.has(x) || delGuion.has(x)); });
+  const enGuion = commitments(sinNombre(guion, names));
+  const dichoV = fold([sellerText, ...facts].join(' \n '));
+  const delVendedor = commitments(dichoV).filter((c) => !NEGADO.test(dichoV.slice(Math.max(0, c.at - 40), c.at)));
+  const cubre = (lista, c) => lista.some((x) => x.tipo === c.tipo && raiz(x.frase) === raiz(c.frase));
+  const compromisos = commitments(sinNombre(heard, names)).filter((c) => !cubre(enGuion, c) && !cubre(delVendedor, c)).map(({ tipo, frase }) => ({ tipo, frase }));
+  const antes = new Set(checkUnstated(scriptPlan(guion), vetados).map((x) => fold(x.phrase)));
+  const datos = [...new Set(checkUnstated(scriptPlan(heard), vetados).map((x) => x.phrase))].filter((x) => !antes.has(fold(x)));
+  const persona = allowFirstPerson ? [] : personaClaims(heard, names).filter((w) => !personaClaims(guion).includes(w));
+  const citas = [...new Set([...cifras, ...compromisos.map((c) => c.frase), ...datos, ...persona].map((w) => oracion(heard, fold(w))))];
+  return { ok: !cifras.length && !compromisos.length && !datos.length && !persona.length, cifras, compromisos, datos, persona, citas };
+}
 const cutSentences = (script, bad) => String(script).split(/(?<=[.!?…])\s+/).filter((s) => !bad.some((w) => new RegExp(`(?<![a-zñ])${w.replace(/\s+/g, '\\s+')}(?![a-zñ])`).test(fold(s)))).join(' ').trim();
 
 // ---------- Analista sin foto (servicios) ----------
@@ -389,9 +438,18 @@ async function reviewClip({ state, clipPath, guion, refImage, held = false, allo
     const c2 = compareSpoken(guion, t2.text, { names });
     if (c2.overlap > cmp.overlap) { t = t2; cmp = c2; }
   }
-  const persona = allowFirstPerson ? [] : personaClaims(t.text, names).filter((w) => !personaClaims(guion).includes(w));
+  // Lo dicho contra los HECHOS del vendedor (no solo contra el guion): lo que el modelo de video haya añadido por su cuenta.
+  const { facts, bannedPrices } = factsWithChanges(state.analysis?.seller_facts || [], state.changes || [], state.negocio);
+  const dicho = dichoConNegocio(state.sellerText, state.negocio);
+  const extra = spokenUnsaid({ guion, heard: t.text, facts, sellerText: dicho, names, allowFirstPerson, vetados: unstatedTerms(state.analysis, dicho),
+    numOpts: { banned: secondPrices(state.sellerText), bannedPrices, sellerText: state.sellerText, names } });
+  const persona = extra.persona;
   const problems = [];
+  if (extra.cifras.length) problems.push(`se oye una cifra que el vendedor no dio (${extra.cifras.join(', ')})`);
+  if (extra.compromisos.length) problems.push(`se oye un compromiso que el vendedor no dijo (${extra.compromisos.map((c) => `${c.tipo}: «${c.frase}»`).join(', ')})`);
+  if (extra.datos.length) problems.push(`se oye una marca, modelo o especificación que el vendedor no dijo (${extra.datos.map((x) => `«${x}»`).join(', ')})`);
   if (!cmp.numbersOk) problems.push(`las cifras dichas (${cmp.heard_numbers.join(', ') || 'ninguna'}) no son las del guion (${cmp.script_numbers.join(', ') || 'ninguna'})`);
+  if (cmp.stutter?.length) problems.push(`el personaje se trabó o deformó una palabra (${cmp.stutter.join(', ')})`);
   if (cmp.overlap < 0.6) problems.push(`lo que se oye no es el guion (coincide ${Math.round(cmp.overlap * 100)} % de las palabras)`);
   if (persona.length) problems.push(`se oye una frase en primera persona que no estaba en el guion (${persona.join(', ')})`);
   if (v.data.misma_persona === false) problems.push('la persona cambió a medio clip');
@@ -405,11 +463,14 @@ async function reviewClip({ state, clipPath, guion, refImage, held = false, allo
     if (!fid.ok) problems.push(`el artículo que sostiene NO es el de la foto (${fid.resumen})`);
   }
   const ok = !problems.length;
-  nota(state, 'escucha', `Transcribí el clip: «${t.text.slice(0, 200)}». Cifras del guion: ${cmp.script_numbers.join(', ') || 'ninguna'}; cifras dichas: ${cmp.heard_numbers.join(', ') || 'ninguna'}; coincide ${Math.round(cmp.overlap * 100)} % del texto. Cuadros: ${v.data.misma_persona === false ? 'OTRA persona' : 'misma persona'}, ${v.data.texto_en_pantalla ? 'CON texto' : 'sin texto'}${held ? '' : `, ${v.data.objeto_en_manos ? 'CON un objeto en las manos' : 'manos vacías'}`}. ${ok ? 'El clip se usa.' : 'El clip NO se usa: ' + problems.join('; ') + '.'}`,
-    'Un modelo de video puede decir otro precio, escribir letras o inventar objetos. Por eso lo dicho se transcribe y se compara con el guion ya revisado, y los cuadros se miran uno por uno.', { ok, ms: Date.now() - t0, ver: { veredicto: ok ? 'pasa' : 'rechazado', revisa: 'actor' } });
+  // En llano y primero (la pantalla de espera enseña el principio de la nota): qué dijo el personaje que el vendedor no dijo.
+  const llano = !extra.ok ? `El personaje dijo algo que tú no dijiste: ${extra.citas.slice(0, 2).map((c) => `“${c}”`).join(' y ')}; descartamos esa toma. `
+    : cmp.stutter?.length ? `El personaje se trabó al decir ${cmp.stutter.slice(0, 2).map((w) => `“${w}”`).join(' y ')}; descartamos esa toma. ` : '';
+  nota(state, 'escucha', `${llano}Transcribí el clip: «${t.text.slice(0, 200)}». Cifras del guion: ${cmp.script_numbers.join(', ') || 'ninguna'}; cifras dichas: ${cmp.heard_numbers.join(', ') || 'ninguna'}; coincide ${Math.round(cmp.overlap * 100)} % del texto. Cuadros: ${v.data.misma_persona === false ? 'OTRA persona' : 'misma persona'}, ${v.data.texto_en_pantalla ? 'CON texto' : 'sin texto'}${held ? '' : `, ${v.data.objeto_en_manos ? 'CON un objeto en las manos' : 'manos vacías'}`}. ${ok ? 'El clip se usa.' : 'El clip NO se usa: ' + problems.join('; ') + '.'}`,
+    'Un modelo de video puede decir otro precio, escribir letras o inventar objetos. Por eso lo dicho se transcribe y se compara con el guion ya revisado y con lo que el vendedor dijo (cifras, envíos, entrega, garantía, pagos, ofertas, primera persona), y los cuadros se miran uno por uno.', { ok, ms: Date.now() - t0, ver: { veredicto: ok ? 'pasa' : 'rechazado', revisa: 'actor' } });
   if (held) nota(state, 'fidelidad', `Artículo en manos del personaje contra la foto ORIGINAL, en ${fid.frames.length} momentos del clip: ${fid.frames.map((f) => `${f.at} s → ${f.resumen}`).join(' | ')}. ${fid.ok ? 'Es el mismo artículo: pasa.' : 'NO pasa: este clip no se usa.'}`,
     'Aquí un modelo SÍ redibujó el artículo, así que solo se usa si la medición (proporción ±8 %) y el juez de detalles confirman, contra la foto del vendedor, que es el mismo. Si no, se usa el camino donde el artículo es la foto tal cual.', { ok: fid.ok, ms: fid.ms, ver: { veredicto: fid.ok ? 'pasa' : 'rechazado', revisa: 'actor', ...(fid.malo ? { comparacion: `ugc/${tag}_${n}_fid_${fid.malo}s_lado_a_lado.jpg` } : {}) } });
-  return { ok, problems, heard: t.text, compare: cmp, visual: v.data, fidelity: fid };
+  return { ok, problems, heard: t.text, compare: cmp, unsaid: extra, visual: v.data, fidelity: fid };
 }
 const HELD_CHECK = {
   type: 'object',
@@ -467,7 +528,7 @@ async function acting({ state, guion, shot, allowFirstPerson, d, log, max = 2, t
     let c;
     try { c = await reviewClip({ state, clipPath, guion, refImage: shot.refImage, held: shot.held, allowFirstPerson, d, n, tag: shot.tag }); }
     catch (e) { if (isAbort(e)) throw e; nota(state, 'escucha', 'No pude revisar el clip: sin esa revisión no se usa.', `Motivo: ${String(e.message).slice(0, 160)}`, { ok: false }); return { ok: false, motivo: 'no se pudo revisar el clip del personaje', tries, clips: n }; }
-    tries.push({ n, ok: c.ok, heard: c.heard, compare: c.compare, visual: c.visual, problems: c.problems, fidelity: c.fidelity });
+    tries.push({ n, ok: c.ok, heard: c.heard, compare: c.compare, unsaid: c.unsaid, visual: c.visual, problems: c.problems, fidelity: c.fidelity });
     if (c.ok) return { ok: true, clipPath, heard: c.heard, compare: c.compare, visual: c.visual, fidelity: c.fidelity, tries, clips: n };
   }
   return { ok: false, motivo: `el clip del personaje no pasó la revisión en ${max} intento(s): ${tries.at(-1)?.problems.join('; ')}`, tries, clips: max };

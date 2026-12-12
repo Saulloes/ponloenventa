@@ -7,6 +7,8 @@
 //   POST /api/jobs/:id/cambio    { texto, token? } (o cabecera X-Owner-Token) → rehace el video con ese cambio
 //   GET  /files/:id/video.mp4    (con Range) · /files/:id/publicacion.txt · /files/:id/video.jpg
 //        Solo la versión APROBADA vigente (carpeta aprobado/); nunca archivos de trabajo, ni un video rechazado o a medio rehacer.
+//        Si un «Cambiar algo» falla (error, vencido o no entregable), la versión aprobada anterior se conserva y vuelve a
+//        servirse; el resultado lleva `cambio_fallido: { aviso, motivo }`. Ver changeJob() y restaurar().
 //   GET  /files/:id/vista/<pieza>.jpg   piezas intermedias para la pantalla de espera (la cara del personaje, una comparación
 //        rechazada), disponibles mientras el trabajo corre. Solo copias reducidas de archivos en lista blanca; ver publicarPieza().
 //   GET  /api/health             → estado, fila, cuota del día y de qué depende su duración
@@ -194,6 +196,18 @@ async function approve(job, from = workDirOf(job)) {
   } catch (e) { await rm(tmp, { recursive: true, force: true }); throw e; }
   job.aprobada = job.version;
 }
+// «Cambiar algo» que no salió (error, vencido o no entregable): el dueño no se queda sin video. Vuelve a servirse la versión
+// aprobada anterior (aprobado/ no se tocó y la carpeta de trabajo del motor sigue siendo la de esa versión, así que el cambio
+// fallido no se acumula) con un aviso, y puede pedir otro cambio. `job.previa` lo guarda changeJob().
+const AVISO_CAMBIO = 'No pudimos hacer ese cambio; aquí sigue tu video anterior.';
+function restaurar(job, motivo) {
+  const p = job.previa;
+  job.previa = undefined;
+  job.status = 'listo'; job.error = undefined;
+  job.aprobada = p.version; // sus URL llevan ?v=<esa versión>; job.version no retrocede (cada intento tiene la suya)
+  job.cambio = p.cambio;
+  job.resultado = { ...p.resultado, cambio_fallido: { aviso: AVISO_CAMBIO, ...(motivo ? { motivo } : {}) } };
+}
 // job.json: atómico (temporal + rename), en orden, y con los fallos a la vista (bitácora del servidor y /api/health).
 const guardar = crearGuardador((file, e) => console.error(`[guardar] NO se pudo escribir ${path.relative(DATA_DIR, file)}: ${e?.code || e?.message || e}`));
 const save = (job) => guardar(path.join(jobDir(job.id), 'job.json'), job);
@@ -210,8 +224,11 @@ async function loadJob(id) {
   try {
     const job = JSON.parse(await readFile(path.join(jobDir(id), 'job.json'), 'utf8'));
     if (job.status === 'en_cola' || job.status === 'trabajando') {
-      job.status = 'error';
-      job.error = 'Se interrumpió el trabajo porque reiniciamos el servicio. Vuelve a intentarlo, por favor.';
+      if (job.previa && (await exists(path.join(approvedDir(id), 'video.mp4')))) restaurar(job, 'Se interrumpió el trabajo porque reiniciamos el servicio.'); // era un cambio: sigue el video anterior
+      else {
+        job.status = 'error';
+        job.error = 'Se interrumpió el trabajo porque reiniciamos el servicio. Vuelve a intentarlo, por favor.';
+      }
     }
     // Trabajos terminados antes de separar las salidas aprobadas: se publican una vez al cargarlos.
     if (job.status === 'listo' && job.aprobada === undefined) { await approve(job).catch(() => { job.aprobada = null; }); save(job); }
@@ -367,8 +384,11 @@ function friendlyError(e) {
   if (/VERTEX_API_KEY|VERTEX_KEY_REF|VERTEX_PROJECT|API key|PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b/i.test(m)) return 'El servicio no está bien conectado en este momento. Ya es cosa nuestra; inténtalo más tarde.';
   if (/RESOURCE_EXHAUSTED|\b429\b|quota/i.test(m)) return 'Hay mucha gente haciendo videos ahorita. Espera un par de minutos y vuelve a intentarlo.';
   if (/tardó demasiado/.test(m)) return m;
-  return 'Algo falló de nuestro lado mientras hacíamos tu video. Inténtalo otra vez; tu texto y tu foto siguen aquí.';
+  return ERROR_GENERICO;
 }
+const ERROR_GENERICO = 'Algo falló de nuestro lado mientras hacíamos tu video. Inténtalo otra vez; tu texto y tu foto siguen aquí.';
+// El mismo fallo, dicho para un cambio: ahí no se pierde nada y lo que sigue es pedir otro cambio.
+const motivoCambio = (e) => { const m = friendlyError(e); return m === ERROR_GENERICO ? 'Algo falló de nuestro lado.' : m; };
 
 // Espera que se corta si llega la cancelación (misma idea que src/cancel.mjs, sin cargar el motor en modo simulado).
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
@@ -524,22 +544,32 @@ async function work(job) {
     await ensureExtras(tmp, r);
     if (!(await exists(path.join(tmp, 'video.mp4'))) && r.entregable !== false) throw new Error('el motor no dejó video.mp4');
     if (!vigente()) throw new Error('intento reemplazado por uno más nuevo');
-    // Publicación: la carpeta del intento pasa a ser la carpeta de trabajo vigente y, si es entregable, sus salidas se aprueban.
-    const anterior = job.trabajo, nueva = `trabajo-${intento}`;
-    await rename(tmp, path.join(dir, nueva));
-    job.trabajo = nueva;
-    if (anterior) await rm(path.join(dir, anterior), { recursive: true, force: true });
-    job.resultado = publicResult(job, r);
-    if (job.resultado.entregable) await approve(job); // solo lo aprobado pasa a la carpeta que se sirve
-    job.status = job.resultado.entregable ? 'listo' : 'no_entregable';
+    if (r.entregable === false && job.previa) {
+      // El cambio no pasó la revisión: no se publica nada de este intento (su carpeta se borra abajo) y sigue la versión anterior.
+      restaurar(job, publicResult(job, r).motivo);
+    } else {
+      // Publicación: la carpeta del intento pasa a ser la carpeta de trabajo vigente y, si es entregable, sus salidas se aprueban.
+      const anterior = job.trabajo, nueva = `trabajo-${intento}`;
+      await rename(tmp, path.join(dir, nueva));
+      job.trabajo = nueva;
+      if (anterior) await rm(path.join(dir, anterior), { recursive: true, force: true });
+      job.resultado = publicResult(job, r);
+      if (job.resultado.entregable) await approve(job); // solo lo aprobado pasa a la carpeta que se sirve
+      job.status = job.resultado.entregable ? 'listo' : 'no_entregable';
+      job.previa = undefined;
+    }
     console.log(`[job ${job.id}] ${job.status} en ${Math.round((Date.now() - job.inicio) / 1000)} s · costo ${r.costo_usd ?? '?'} USD`);
   } catch (e) {
     clearTimeout(timer);
     console.error(`[job ${job.id}] error:`, e?.stack || e);
     if (vigente()) {
-      job.status = 'error';
-      job.error = friendlyError(e);
-      await withdraw(job).catch(() => {});
+      if (job.previa && (await exists(path.join(approvedDir(job.id), 'video.mp4')))) restaurar(job, motivoCambio(e)); // falló un cambio: sigue el video anterior
+      else {
+        job.previa = undefined;
+        job.status = 'error';
+        job.error = friendlyError(e);
+        await withdraw(job).catch(() => {});
+      }
     }
   } finally {
     if (vigente()) { job.fin = Date.now(); job.intento = null; save(job); }
@@ -627,7 +657,7 @@ async function admitir(req, res) {
 
   if (!checkCode(req.headers['x-access-code'] || codigo)) throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.');
   texto = String(texto || '').trim();
-  if (texto.length < 8) throw new HttpError(400, 'Cuéntame un poquito más: qué vendes y cuánto cuesta.');
+  if (texto.length < 8) throw new HttpError(400, 'Cuéntame un poquito más: qué vendes y, si quieres, cuánto cuesta.');
   if (texto.length > MAX_TEXT) throw new HttpError(400, 'El texto es muy largo. Déjalo en lo más importante (unas 300 palabras).');
   plantilla = ['auto', 'producto', 'presentador', 'ugc'].includes(plantilla) ? plantilla : 'auto';
   if (fotoBuf && !fotoBuf.length) fotoBuf = undefined;
@@ -674,8 +704,12 @@ async function changeJob(req, res, job) {
   if (job.status === 'en_cola' || job.status === 'trabajando') throw new HttpError(409, 'Todavía estoy trabajando en tu video. Espera a que termine para pedir un cambio.');
   if (job.cambios >= MAX_CHANGES) throw new HttpError(429, 'Ya hicimos varios cambios a este video. Empieza uno nuevo, por favor.');
   spendDaily();
+  // Mientras se rehace no se sirve ningún video (status deja de ser 'listo'), pero la versión aprobada se guarda: si el cambio
+  // falla, vuelve a servirse (restaurar). Sin versión aprobada que conservar (venía de un rechazo), se retira como antes.
+  const conservar = job.status === 'listo' && job.aprobada != null && job.resultado?.entregable && job.resultado.video;
+  if (conservar) { const { cambio_fallido, ...resultado } = job.resultado; job.previa = { version: job.aprobada, resultado, cambio: job.cambio }; }
+  else { job.previa = undefined; await withdraw(job); }
   job.cambios++; job.version++; job.cambio = texto; job.resultado = undefined;
-  await withdraw(job); // la versión anterior deja de servirse: el dueño pidió cambiarla
   enqueue(job);
   json(res, 202, { id: job.id });
 }
@@ -751,7 +785,8 @@ async function route(req, res) {
     // Solo la versión aprobada vigente: ni un video rechazado, ni uno en cola o a medio rehacer, ni una versión que ya se cambió.
     const job = await loadJob(m[1]);
     const v = url.searchParams.get('v');
-    if (!job || job.status !== 'listo' || job.aprobada !== job.version || (v !== null && v !== '' && v !== String(job.version))) throw new HttpError(404, 'No encontré ese archivo.');
+    // Tras un cambio fallido la aprobada es la versión anterior (job.aprobada), no la del intento (job.version).
+    if (!job || job.status !== 'listo' || job.aprobada == null || (v !== null && v !== '' && v !== String(job.aprobada))) throw new HttpError(404, 'No encontré ese archivo.');
     const headers = { ...CORS, 'Cache-Control': 'private, max-age=3600' };
     if (url.searchParams.has('descargar')) headers['Content-Disposition'] = `attachment; filename="${name === 'video.mp4' ? 'mi-anuncio.mp4' : name === 'publicacion.txt' ? 'mi-publicacion.txt' : name}"`;
     return sendFile(req, res, path.join(approvedDir(m[1]), name), headers);

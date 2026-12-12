@@ -139,6 +139,22 @@ test('web: un video con personaje avisa que la persona es de IA; uno de producto
   assert.ok(!UGC.listo.resultado.sugerencias.some((s) => /^Ponle música/.test(s.tip)));
 });
 
+test('web: si «Cambiar algo» falló, se ve el video anterior con el aviso del servidor; sin fallo no hay aviso', async () => {
+  const id = REAL.creado.id;
+  const fallido = { aviso: 'No pudimos hacer ese cambio; aquí sigue tu video anterior.', motivo: 'Algo falló de nuestro lado.' };
+  const abrir = (resultado) => abrirWeb({ guardado: { 'pev.job': id }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: { ...REAL.listo, resultado } }), 'GET /files/.*': () => ({ status: 200 }) } });
+  const w = await abrir({ ...REAL.listo.resultado, cambio_fallido: fallido });
+  assert.deepEqual(visible(w), ['v-resultado']);
+  assert.equal(w.$('aviso-cambio').hidden, false);
+  assert.match(w.$('aviso-cambio').textContent, /^No pudimos hacer ese cambio; aquí sigue tu video anterior\. Algo falló de nuestro lado\. Puedes pedir otro cambio/);
+  assert.equal(w.$('t-resultado').textContent, 'Tu video sigue aquí');
+  assert.equal(w.$('video').src, REAL.listo.resultado.video.url);
+  assert.equal(w.$('btn-cambiar').hidden, false, 'puede pedir otro cambio');
+  const w2 = await abrir(REAL.listo.resultado);
+  assert.equal(w2.$('aviso-cambio').hidden, true);
+  assert.equal(w2.$('t-resultado').textContent, 'Tu video está listo');
+});
+
 test('web: sin foto, de la portada al video (el botón sale si el servidor lo ofrece y el envío no lleva foto)', async () => {
   const { id } = UGC.creado;
   const w = await abrirWeb({ rutas: { 'GET /api/health': () => ({ status: 200, body: { ok: true, servicios: true, simulado: true } }), 'POST /api/jobs': () => ({ status: 201, body: UGC.creado }), [`GET /api/jobs/${id}`]: () => ({ status: 200, body: UGC.listo }), 'GET /files/.*': () => ({ status: 200 }) } });

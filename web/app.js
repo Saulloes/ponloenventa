@@ -188,8 +188,8 @@
     show($('r-foto')); show($('r-texto'), false); show($('r-cambio'), false);
     const servicio = estado.sinFoto;
     $('p-texto').textContent = servicio
-      ? '¿Qué servicio das, dónde y cuánto cobras? Escríbelo como se lo dirías a un cliente.'
-      : '¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a un cliente.';
+      ? '¿Qué servicio das, dónde y cuánto cobras? Escríbelo como se lo dirías a un cliente. El precio es opcional.'
+      : '¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a un cliente. El precio es opcional.';
     $('in-texto').placeholder = servicio
       ? 'Soy contadora, hago declaraciones de impuestos, cobro 500, atiendo en Zapopan…'
       : 'Vendo esta vela, la hice yo, huele a canela, cuesta 380…';
@@ -202,7 +202,7 @@
   async function enviar(ev) {
     ev.preventDefault();
     const texto = $('in-texto').value.trim();
-    if (texto.length < 8) { aviso('e-texto', 'Cuéntanos un poquito más: qué vendes y cuánto cuesta.'); $('in-texto').focus(); return; }
+    if (texto.length < 8) { aviso('e-texto', 'Cuéntanos un poquito más: qué vendes y, si quieres, cuánto cuesta.'); $('in-texto').focus(); return; }
     if (!estado.foto && !(estado.sinFoto && estado.servicios)) { show($('r-foto'), false); vista('v-foto'); aviso('e-foto', 'Nos falta la foto. Tómala o elígela de tu galería y seguimos; tu texto no se pierde.'); return; }
     aviso('e-texto', '');
     const btn = $('btn-enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
@@ -394,7 +394,7 @@
     if (tipo === 'no') { pintarNoEntregable(dato.resultado); vista('v-no'); return; }
     pintarResultado(dato.resultado);
     vista('v-resultado');
-    if (document.hidden) document.title = '✓ Tu video está listo — Ponlo en venta';
+    if (document.hidden && !dato.resultado.cambio_fallido) document.title = '✓ Tu video está listo — Ponlo en venta';
   }
 
   // ---------- 4. resultado ----------
@@ -412,6 +412,10 @@
 
   function pintarResultado(r) {
     estado.resultado = r;
+    // «Cambiar algo» no salió: el servidor devuelve la versión anterior (sigue sirviéndose) con un aviso; se puede pedir otro cambio.
+    const f = r.cambio_fallido;
+    $('t-resultado').textContent = f ? 'Tu video sigue aquí' : 'Tu video está listo';
+    aviso('aviso-cambio', f ? `${f.aviso || 'No pudimos hacer ese cambio; aquí sigue tu video anterior.'}${f.motivo ? ' ' + f.motivo : ''} Puedes pedir otro cambio.` : '');
     const v = $('video');
     v.poster = r.video.poster; v.src = r.video.url; v.load();
     show($('nota-personaje'), r.plantilla === 'ugc' || r.plantilla === 'presentador');
@@ -531,12 +535,37 @@
   function pedirCodigo() { vista('v-codigo'); $('in-codigo').focus(); }
 
   // Los videos de ejemplo de la portada solo corren mientras se ven; con «reducir movimiento» o ahorro de datos se quedan en su imagen, con controles.
+  // «Escuchar anuncio» (antes y después): ese video se reinicia y suena, y los demás se detienen; otro toque, o que termine o
+  // salga de la vista, lo regresa al silencio y los ejemplos que se ven vuelven a correr.
   function ejemplos() {
     const vids = [...document.querySelectorAll('.abanico video, .despues video')];
     const quieto = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
-    if (quieto || !('IntersectionObserver' in window)) { for (const v of vids) v.controls = true; return; }
+    const auto = !quieto && 'IntersectionObserver' in window;
+    const visibles = new Set();
+    const btn = $('btn-escuchar'), voz = $('video-despues');
+    const sonando = () => btn.getAttribute('aria-pressed') === 'true';
+    function callar() {
+      if (!sonando()) return;
+      btn.setAttribute('aria-pressed', 'false');
+      voz.muted = true; voz.loop = true;
+      if (!auto) { voz.pause(); return; }
+      for (const v of vids) { if (visibles.has(v)) v.play().catch(() => {}); else v.pause(); }
+    }
+    btn.addEventListener('click', () => {
+      if (sonando()) return callar();
+      btn.setAttribute('aria-pressed', 'true');
+      for (const v of vids) if (v !== voz) v.pause();
+      voz.muted = false; voz.loop = false; // con sonido se oye una vez, no en bucle
+      try { voz.currentTime = 0; } catch { /* aún sin datos: empieza desde el principio de todos modos */ }
+      voz.play().catch(() => callar());
+    });
+    voz.addEventListener('ended', callar);
+    voz.addEventListener('volumechange', () => { if (voz.muted) callar(); }); // lo silenciaron desde los controles del video
+    if (!auto) { for (const v of vids) v.controls = true; return; }
     const io = new IntersectionObserver((entradas) => {
       for (const e of entradas) {
+        if (e.isIntersecting) visibles.add(e.target); else visibles.delete(e.target);
+        if (sonando()) { if (e.target === voz && !e.isIntersecting) callar(); continue; } // mientras suena, los demás siguen detenidos
         if (e.isIntersecting) e.target.play().catch(() => {});
         else e.target.pause();
       }

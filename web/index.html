@@ -121,8 +121,9 @@
             <p class="encargo-nota">Espíritu Creative Art es un negocio real de Guadalajara que nos prestó su foto y su logo. Ella no publica precios, así que el video tampoco dice uno. La persona del video es un personaje creado con IA.</p>
           </div>
           <figure class="despues">
-            <div class="tarjeta"><video muted loop playsinline preload="none" poster="/ejemplos/neg-vela.jpg" src="/ejemplos/neg-vela.mp4" aria-label="Video terminado de las velas"></video></div>
+            <div class="tarjeta"><video id="video-despues" muted loop playsinline preload="none" poster="/ejemplos/neg-vela.jpg" src="/ejemplos/neg-vela.mp4" aria-label="Video terminado de las velas"></video></div>
             <figcaption>El video que entregamos</figcaption>
+            <button type="button" class="btn-chico escuchar" id="btn-escuchar" aria-pressed="false" aria-controls="video-despues">Escuchar anuncio</button>
           </figure>
         </div>
         <p class="nota-ejemplos">Los demás ejemplos de esta página son negocios de prueba inventados por nosotros: su foto y su logo se generaron con IA, y sus videos salieron de esta misma herramienta.</p>
@@ -135,8 +136,8 @@
         </div>
         <ol class="pasos-como">
           <li><b>1</b><strong>Toma la foto</strong><span>Con tu celular, tal como salga. Solo que se vea completo lo que vendes.</span></li>
-          <li><b>2</b><strong>Cuéntanos qué es y cuánto cuesta</strong><span>Escríbelo como se lo dirías a un cliente. No hay formularios ni preguntas.</span></li>
-          <li><b>3</b><strong>Recibe tu video</strong><span>En unos 3 minutos: video vertical con tu precio, texto para Marketplace y mensaje para WhatsApp.</span></li>
+          <li><b>2</b><strong>Cuéntanos qué es</strong><span>Escríbelo como se lo dirías a un cliente. El precio es opcional. No hay formularios ni preguntas.</span></li>
+          <li><b>3</b><strong>Recibe tu video</strong><span>En unos 3 minutos: video vertical con lo que nos contaste, texto para Marketplace y mensaje para WhatsApp.</span></li>
         </ol>
       </section>
 
@@ -151,7 +152,7 @@
       </ol>
       <div class="cierre">
         <h2>¿Qué vas a vender hoy?</h2>
-        <p>Solo necesitas una foto y decirnos cuánto cuesta.</p>
+        <p>Solo necesitas una foto y contarnos qué vendes. El precio es opcional.</p>
         <label class="btn grande amarillo" for="in-foto" role="button" tabindex="0">Hacer mi video</label>
       </div>
     </section>
@@ -167,7 +168,7 @@
     <section id="v-texto" class="momento" hidden aria-labelledby="t-texto">
       <div class="burbuja ella">
         <h1 id="t-texto">Cuéntanos qué vendes</h1>
-        <p id="p-texto">¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a un cliente.</p>
+        <p id="p-texto">¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a un cliente. El precio es opcional.</p>
       </div>
       <form id="f-texto" class="panel" novalidate>
         <label for="in-texto" id="l-texto">Lo que quieres que diga tu anuncio</label>
@@ -245,6 +246,7 @@
         <h1 id="t-resultado">Tu video está listo</h1>
         <p>Míralo. Si te gusta, mándalo por WhatsApp o descárgalo. Si no, dinos qué le cambiamos.</p>
       </div>
+      <p class="aviso" id="aviso-cambio" role="alert" hidden></p>
 
       <div class="panel video-panel">
         <video id="video" controls playsinline preload="metadata"></video>

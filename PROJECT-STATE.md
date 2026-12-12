@@ -158,3 +158,5 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Web: pantalla de espera con el equipo y sus piezas, «sin foto» encendido, bloque «Tu negocio» (nombre y logo). 108/108 pruebas.
 - Hecho 19:10: portada con 5 ejemplos de negocios y antes/después con la vela real. Pendiente: prueba real de «Cambiar algo» con UGC; decisión «tenemos/nuestro» cuando hay negocio; volumen en Railway; juez; descripción; panel Deska; video demo (se graba con la herramienta real).
 - No verificado: recorrido con motor real por el servidor antes del despliegue de las 18:15 (se prueba en producción); Safari iOS para el logo.
+- 21:10: «sin foto» y «Cambiar algo» probados en producción (151 s y 133 s). Revisor de la grabación: rechaza cifras/compromisos no dichos y palabras trabadas. Web: «Escuchar anuncio», precio opcional, la versión aprobada se conserva si un cambio falla. Docs al producto actual (`docs/descripcion-entrega.md`, `docs/demo-guion.md`).
+- Falta: paneles en Deska Desktop y su grabación; juez; video demo; decidir qué negocio sale en el demo.

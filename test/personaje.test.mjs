@@ -10,7 +10,7 @@ import path from 'node:path';
 import { planBase, analysisBase, askSimulado } from './_apoyo.mjs';
 
 const { runJob, pickTemplate } = await import('../src/job.mjs');
-const { personaClaims, wantsNoPerson, compareSpoken, sellerAskedFirstPerson, clipPrompt } = await import('../src/presenter.mjs');
+const { personaClaims, wantsNoPerson, compareSpoken, sellerAskedFirstPerson, clipPrompt, spokenUnsaid, commitments } = await import('../src/presenter.mjs');
 const { checkFacts } = await import('../src/agent.mjs');
 const { cleanNombre, prepareNegocio } = await import('../src/negocio.mjs');
 const { subtitleGroups } = await import('../src/ugc-render.mjs');
@@ -294,6 +294,90 @@ test('el transcriptor contesta que «no hay audio»: se escucha otra vez antes d
   assert.equal(r.template, 'ugc');
   assert.equal(cuenta.animate, 1, 'no se graba otro clip');
   assert.ok(r.trace.some((t) => /2\.ª escucha/.test(t.label)));
+});
+
+// ---------- Lo DICHO contra los hechos del vendedor (el modelo de video puede añadir cosas al guion) ----------
+const analizador = (hechos) => async () => ({ data: analysisBase(hechos), meta: { label: 'analyze', model: 'simulado', ms: 0, usage: {} } });
+
+test('lo dicho contra los hechos, sin modelo: solo se marca lo AÑADIDO que el vendedor no dio; lo del guion aprobado y lo que sí dijo pasan', () => {
+  const base = { guion: GUION, facts: HECHOS, sellerText: TEXTO };
+  assert.equal(spokenUnsaid({ ...base, heard: GUION }).ok, true);
+  const g = spokenUnsaid({ ...base, heard: GUION + ' Con garantía de un año.' });
+  assert.equal(g.ok, false); assert.deepEqual(g.compromisos.map((c) => c.tipo), ['garantía']); assert.match(g.citas[0], /garantía/);
+  assert.deepEqual(spokenUnsaid({ ...base, heard: GUION + ' Aceptan tarjeta y hay descuento.' }).compromisos.map((c) => c.tipo), ['formas de pago', 'ofertas']);
+  assert.deepEqual(spokenUnsaid({ ...base, heard: GUION + ' Yo las hice.' }).persona, ['yo', 'hice']);
+  assert.deepEqual(spokenUnsaid({ ...base, heard: GUION.replace('500', '550') }).cifras, ['550']);
+  assert.equal(spokenUnsaid({ ...base, heard: 'Envía mensaje y pregunta por estas velas de soya. Son tres piezas por quinientos pesos.' }).ok, true, '«envía mensaje» no es un envío; las cifras con letra valen');
+  // El transcriptor cambia una terminación de una palabra del guion ya aprobado: no es un compromiso nuevo.
+  const centro = { guion: 'Mira estas velas de soya por 500 pesos. Hay entrega en el centro. Manda mensaje.', facts: [...HECHOS, 'Entrega en el centro'], sellerText: TEXTO + ', entrego en el centro' };
+  assert.equal(spokenUnsaid({ ...centro, heard: 'Mira estas velas de soya por 500 pesos. Hay entregan el centro. Manda mensaje.' }).ok, true);
+  assert.equal(spokenUnsaid({ ...centro, heard: centro.guion.replace('en el centro', 'a domicilio') }).ok, false, 'otra entrega distinta de la dicha sí se marca');
+  // Que el vendedor lo haya NEGADO no lo autoriza; que lo haya dicho, sí (aunque el guion no lo trajera).
+  assert.equal(spokenUnsaid({ ...base, sellerText: TEXTO + '. No hago envíos', heard: GUION + ' Hay envíos.' }).ok, false);
+  assert.equal(spokenUnsaid({ ...base, sellerText: TEXTO + '. Hago envíos', heard: GUION + ' Hay envíos.' }).ok, true);
+  assert.equal(spokenUnsaid({ ...base, sellerText: TEXTO + '. Hago envíos', heard: GUION + ' Hay envíos a todo México.' }).ok, false, '«envíos» no es «a todo México»');
+  // El nombre del negocio no dispara nada, ni por su cifra dicha de otra forma ni por sus palabras.
+  assert.equal(spokenUnsaid({ guion: GUION_NEG, facts: HECHOS, sellerText: TEXTO, names: [NEGOCIO], heard: GUION_NEG.replace('1910', 'diecinueve diez') }).ok, true);
+  assert.equal(spokenUnsaid({ guion: 'En Envíos Luna hay velas de soya por 500 pesos. Manda mensaje.', facts: HECHOS, sellerText: TEXTO, names: ['Envíos Luna'], heard: 'En Envíos Luna hay velas de soya por 500 pesos. Manda mensaje.' }).ok, true);
+  assert.equal(commitments('Manda mensaje y pregunta por ellas.').length, 0);
+});
+
+test('(a) el personaje dice bien el guion pero AÑADE una garantía: la toma se rechaza con nota en llano; un reintento y, si insiste, respaldo', async () => {
+  const conGarantia = GUION + ' Tienen garantía de por vida.';
+  const { deps, cuenta } = simulados({ heard: () => conGarantia });
+  deps.finish = finishFalso(cuenta);
+  const r = await job('dicho-garantia', { deps });
+  assert.equal(compareSpoken(GUION, conGarantia).ok, true, 'contra el guion solo, esta toma pasaba');
+  assert.equal(r.template, 'producto'); assert.equal(cuenta.animate, 2);
+  const n = r.bitacora.find((b) => b.agente === 'escucha' && b.ok === false);
+  assert.match(n.hizo, /^El personaje dijo algo que tú no dijiste: “Tienen garantía de por vida\.”; descartamos esa toma\./);
+  assert.deepEqual(n.ver, { veredicto: 'rechazado', revisa: 'actor' });
+  assert.match(r.ugc.motivo, /compromiso que el vendedor no dijo \(garantía/);
+  // Si la segunda toma dice solo el guion, se usa.
+  const s2 = simulados({ heard: (k) => (k === 1 ? conGarantia : GUION) });
+  const r2 = await job('dicho-garantia-2', { deps: s2.deps });
+  assert.equal(r2.template, 'ugc'); assert.equal(s2.cuenta.animate, 2);
+});
+
+test('el personaje se traba o deforma una palabra («velalas» por «velas»): la toma se rechaza con nota en llano y se graba otra', async () => {
+  const trabado = GUION.replace('velas', 'velalas');
+  assert.deepEqual(compareSpoken(GUION, trabado).stutter, ['velalas']);
+  const { deps, cuenta } = simulados({ heard: (k) => (k === 1 ? trabado : GUION) });
+  const r = await job('dicho-trabado', { deps });
+  assert.equal(r.template, 'ugc'); assert.equal(cuenta.animate, 2);
+  const n = r.bitacora.find((b) => b.agente === 'escucha' && b.ok === false);
+  assert.match(n.hizo, /^El personaje se trabó al decir “velalas”; descartamos esa toma\./);
+  assert.deepEqual(n.ver, { veredicto: 'rechazado', revisa: 'actor' });
+});
+
+test('(b) el personaje añade «envíos a todo México» sin que el vendedor lo dijera: la toma se rechaza', async () => {
+  const { deps, cuenta } = simulados({ heard: () => 'Mira estas velas de soya. Son 3 piezas por 500 pesos, con envíos a todo México. Manda mensaje y pregunta por ellas.' });
+  deps.finish = finishFalso(cuenta);
+  const r = await job('dicho-envios', { deps });
+  assert.equal(r.template, 'producto'); assert.equal(cuenta.animate, 2);
+  assert.ok(r.bitacora.some((b) => b.agente === 'escucha' && b.ok === false && /tú no dijiste: “Son 3 piezas por 500 pesos, con envíos a todo México\.”/.test(b.hizo) && b.ver?.veredicto === 'rechazado'));
+});
+
+test('(c) transcripción fiel con diferencias pequeñas del transcriptor: la toma pasa', async () => {
+  const { deps, cuenta } = simulados({ heard: () => 'mira estas velas de soya, son tres piezas por quinientos pesos. Manda un mensaje y pregunta por ella' });
+  const r = await job('dicho-fiel', { deps });
+  assert.equal(r.template, 'ugc'); assert.equal(cuenta.animate, 1);
+  assert.ok(r.bitacora.some((b) => b.agente === 'escucha' && b.ok !== false && !/tú no dijiste/.test(b.hizo) && b.ver?.veredicto === 'pasa'));
+  // Una palabra del guion aprobado que el transcriptor oye con otra terminación («entregan el centro») tampoco rechaza.
+  const texto = 'Vendo 3 velas de soya en $500, entrego en el centro', g2 = 'Mira estas velas de soya. Son 3 piezas por 500 pesos y hay entrega en el centro. Manda mensaje.';
+  const s2 = simulados({ over: { guion: guion({ guion: g2 }) }, heard: () => 'Mira estas velas de soya. Son 3 piezas por 500 pesos y hay entregan el centro. Manda mensaje.' });
+  s2.deps.analyzer = analizador([...HECHOS, 'Entrega en el centro']);
+  const r2 = await job('dicho-fiel-2', { deps: s2.deps, sellerText: texto });
+  assert.equal(r2.template, 'ugc'); assert.equal(s2.cuenta.animate, 1);
+});
+
+test('(d) el vendedor SÍ dijo que hace envíos y el personaje lo dice: la toma pasa', async () => {
+  const texto = 'Vendo 3 velas de soya en $500, hago envíos a todo México', g2 = 'Mira estas velas de soya. Son 3 piezas por 500 pesos y hacen envíos a todo México. Manda mensaje.';
+  const { deps, cuenta } = simulados({ over: { guion: guion({ guion: g2 }) }, heard: () => g2 });
+  deps.analyzer = analizador([...HECHOS, 'Hace envíos a todo México']);
+  const r = await job('dicho-envios-si', { deps, sellerText: texto });
+  assert.equal(r.template, 'ugc'); assert.equal(cuenta.animate, 1);
+  assert.equal(r.ugc.transcrito, g2);
 });
 
 // ---------- Identidad del negocio (nombre y logo, opcionales) ----------

@@ -168,13 +168,52 @@ test('rechazo de hechos sin MP4: es un resultado válido (no un error) en el ser
   assert.equal((await archivo(A, id, 'video.mp4')).status, 404);
 });
 
-test('un cambio rechazado retira la versión anterior: no queda un video viejo sirviéndose', async () => {
+test('un cambio que falla (error, error público o no entregable) conserva la versión aprobada: se sigue sirviendo, con aviso, y se puede pedir otro cambio', async () => {
   const { id, token } = await crear(A);
-  await terminar(A, id);
-  assert.equal((await cambio(A, id, { texto: 'simular rechazo', token })).status, 202);
+  const v1 = await terminar(A, id);
+  const trabajo1 = await enTrabajo(A, id, 'video.mp4');
+  for (const [frase, motivo] of [['simular error', /^Algo falló de nuestro lado\.$/], ['simular rechazo', /número/], ['simular no entregable', /no se veía igual/], ['simular error publico', /No pude hacer el video/]]) {
+    assert.equal((await cambio(A, id, { texto: frase, token })).status, 202, frase);
+    const enProceso = await ver(A, id);
+    assert.ok(['en_cola', 'trabajando'].includes(enProceso.status) && enProceso.resultado === undefined);
+    assert.equal((await archivo(A, id, 'video.mp4?v=1')).status, 404, 'mientras se rehace no se sirve ningún video');
+    const j = await terminar(A, id);
+    assert.equal(j.status, 'listo', frase); assert.equal(j.error, undefined);
+    assert.equal(j.resultado.cambio_fallido.aviso, 'No pudimos hacer ese cambio; aquí sigue tu video anterior.');
+    assert.match(j.resultado.cambio_fallido.motivo, motivo, frase);
+    assert.equal(j.resultado.video.url, v1.resultado.video.url, 'el video es el de la versión aprobada');
+    assert.deepEqual(j.resultado.publicacion, v1.resultado.publicacion);
+    for (const f of [j.resultado.video.url, j.resultado.video.poster, j.resultado.publicacion_url]) assert.equal((await fetch(A.url + f)).status, 200, f);
+    assert.equal(await (await archivo(A, id, 'video.mp4')).text(), 'video ficticio de prueba');
+    assert.equal((await archivo(A, id, `video.mp4?v=${j.version}`)).status, 404, 'la versión del intento fallido no existe');
+    assert.equal(await enTrabajo(A, id, 'video.mp4'), trabajo1, 'el estado del motor sigue siendo el de la versión aprobada: el cambio fallido no se acumula');
+    assert.ok(!JSON.stringify(j).includes(SECRETO) && !JSON.stringify(j).includes('error simulado'));
+  }
+  // Otro cambio, ahora sí: versión nueva, sin aviso, y la anterior deja de servirse.
+  assert.equal((await cambio(A, id, { texto: 'hazlo más corto', token })).status, 202);
   const j = await terminar(A, id);
-  assert.equal(j.status, 'no_entregable');
-  for (const f of ['video.mp4', 'video.mp4?v=1', 'video.mp4?v=2']) assert.equal((await archivo(A, id, f)).status, 404, f);
+  assert.equal(j.status, 'listo'); assert.equal(j.resultado.cambio_fallido, undefined);
+  assert.equal(j.resultado.video.url, `/files/${id}/video.mp4?v=${j.version}`); assert.equal(j.version, 6);
+  assert.equal((await fetch(A.url + j.resultado.video.url)).status, 200);
+  assert.equal((await archivo(A, id, 'video.mp4?v=1')).status, 404);
+  // Los intentos fallidos sí contaron: el tope de cambios por video (5) no se salta.
+  assert.equal((await cambio(A, id, { texto: 'otro fondo', token })).status, 429);
+});
+
+test('cambio fallido: si vence por tiempo se conserva la versión aprobada; un primer video que falla sigue siendo un error sin video', async () => {
+  const s = await levantar({ PEV_JOB_TIMEOUT_MS: '2500', PEV_ABORT_GRACE_MS: '300', PEV_FAKE_MS: '600' });
+  const { id, token } = await crear(s);
+  assert.equal((await terminar(s, id)).status, 'listo');
+  const lento = await levantar({ PEV_JOB_TIMEOUT_MS: '400', PEV_ABORT_GRACE_MS: '300', PEV_FAKE_MS: '600', DATA_DIR: s.data }); // mismo disco, tiempo límite más corto que el trabajo
+  assert.equal((await cambio(lento, id, { texto: 'hazlo más corto', token })).status, 202);
+  const j = await terminar(lento, id);
+  assert.equal(j.status, 'listo');
+  assert.match(j.resultado.cambio_fallido.motivo, /tardó demasiado/);
+  assert.equal((await fetch(lento.url + j.resultado.video.url)).status, 200);
+  const { id: id2 } = await crear(A, 'simular error: vendo velas');
+  const e = await terminar(A, id2);
+  assert.equal(e.status, 'error'); assert.equal(e.resultado, undefined);
+  assert.equal((await archivo(A, id2, 'video.mp4')).status, 404);
 });
 
 test('respuestas públicas: sin palabras del vendedor, sin diagnósticos y sin errores crudos', async () => {
