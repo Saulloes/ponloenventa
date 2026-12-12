@@ -186,4 +186,5 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Formulario de «Mi equipo»: lleno con los textos de `docs/pitch/entrega-formulario.md` (dentro de los límites reales: 400 y 500). Entregado por Saúl el 12-dic a las 5:02 a. m.
 - Código: topes por IP con `X-Real-IP`, foto solo en formatos de foto, color validado antes del SVG; el reloj no corre en fila. Último despliegue: `ff4e1cd`. Pruebas: 159 de 159.
 - Último score del juez: 85/110 (estimado), con mejoras solo de texto.
-- Después del anuncio de ganadores (12-dic 14:00), cuando Saúl lo diga: volver a poner `PEV_ACCESS_CODE`, repo a privado (el video muestra la dirección del repo) y decidir la analítica del sitio (con o sin cookies; implica aviso de privacidad).
+- Después del anuncio de ganadores (12-dic 14:00), cuando Saúl lo diga: volver a poner `PEV_ACCESS_CODE`, repo a privado (el video muestra la dirección del repo).
+- Analítica (decisión de Saúl, 12-dic 05:10): Google Analytics en el sitio público (`web/analitica.js`, propiedad «Ponlo en venta»), sin señales publicitarias. Comprobado en producción: la página manda `page_view` y Google responde 204. La nota de datos avisa de las visitas y las cookies; falta un aviso de privacidad completo.
