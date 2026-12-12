@@ -40,7 +40,9 @@ export async function leerJSON(file, defecto = null) {
 // Cuota diaria que sobrevive a un reinicio del proceso: se guarda en <DATA_DIR>/cuota.json.
 // OJO: es tan duradera como ese disco. En un despliegue sin volumen persistente (Railway sin volumen) el disco se
 // estrena en cada despliegue y la cuenta vuelve a cero: ahí el tope real de gasto es el presupuesto/cuota del proveedor.
-export async function crearCuota({ file, max, guardar, hoy = () => new Date().toISOString().slice(0, 10) }) {
+// El día de la cuota es el de Guadalajara (America/Mexico_City), no el de UTC: con UTC la cuenta se reiniciaba a las 6 de la tarde.
+export const diaLocal = (fecha = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(fecha);
+export async function crearCuota({ file, max, guardar, hoy = () => diaLocal() }) {
   const leida = await leerJSON(file, {});
   let dia = leida && leida.date === hoy() && Number.isInteger(leida.count) ? { date: leida.date, count: leida.count } : { date: hoy(), count: 0 };
   const alDia = () => { if (dia.date !== hoy()) dia = { date: hoy(), count: 0 }; return dia; };

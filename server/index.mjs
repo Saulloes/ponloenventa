@@ -3,7 +3,8 @@
 //
 //   POST /api/jobs               multipart o JSON { texto, foto?, plantilla?, negocio?, logo? }  → { id, token }  (token = llave privada del dueño)
 //                                negocio: nombre del negocio (texto, máx. 60). logo: archivo (multipart) o data URL (JSON); PNG, JPG o WebP, máx. 2 MB.
-//   GET  /api/jobs/:id           → { status, pasos, resultado? }   (el cliente consulta cada ~2 s)
+//   GET  /api/jobs/:id           → { status, pasos, equipo?, resultado? }   (el cliente consulta cada ~2 s)
+//                                equipo (mientras se trabaja): [{ agente, nombre, tipo }], tipo = 'ia' | 'regla' | 'programa' (ver tipoDe)
 //   POST /api/jobs/:id/cambio    { texto, token? } (o cabecera X-Owner-Token) → rehace el video con ese cambio
 //   GET  /files/:id/video.mp4    (con Range) · /files/:id/publicacion.txt · /files/:id/video.jpg
 //        Solo la versión APROBADA vigente (carpeta aprobado/); nunca archivos de trabajo, ni un video rechazado o a medio rehacer.
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { cleanNombre } from '../src/negocio.mjs'; // solo texto: no carga el motor
 import { crearGuardador, crearCuota } from './almacen.mjs';
+import { registrarTrabajo, registrarEvento, registroActivo } from './registro.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_DIR = path.join(ROOT, 'web');
@@ -30,7 +32,7 @@ const FONT_DIR = path.join(ROOT, 'node_modules', '@fontsource', 'archivo', 'file
 const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data/jobs');
 const PORT = +(process.env.PORT || 8787);
 const FAKE = process.env.PEV_FAKE === '1';
-// Modo simulado: por defecto reproduce un ejemplo de la plantilla con personaje que viene en el repo (server/simulado/).
+// Modo simulado: por defecto reproduce un ejemplo de la plantilla con personaje (piezas en server/simulado/, video en web/ejemplos/).
 // PEV_FAKE_DIR = carpeta de un resultado guardado (result.json, video.mp4…) para reproducir ese en su lugar.
 const FAKE_DIR = process.env.PEV_FAKE_DIR ? path.resolve(process.env.PEV_FAKE_DIR) : null;
 const SIM_DIR = path.join(ROOT, 'server', 'simulado');
@@ -69,17 +71,25 @@ const json = (res, status, body) => {
   res.writeHead(status, { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
   res.end(buf);
 };
+const vacio = (res) => { res.writeHead(204, CORS); res.end(); };
 const exists = (p) => stat(p).then(() => true, () => false);
 const isId = (s) => /^[a-f0-9]{24}$/.test(s);
 
-function readBody(req, limit) {
+// Cuerpo JSON de una petición: debe ser un objeto (`null`, un número o una lista no lo son).
+function leerObjeto(body) {
+  let j; try { j = JSON.parse(body.toString('utf8')); } catch { j = null; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new HttpError(400, 'No pudimos leer lo que enviaste. Inténtalo otra vez.');
+  return j;
+}
+
+function readBody(req, limit, muyGrande = 'La foto pesa demasiado. El máximo es 12 MB; prueba con una foto más ligera.') {
   return new Promise((resolve, reject) => {
     const declared = +req.headers['content-length'] || 0;
-    if (declared > limit) { req.resume(); return reject(new HttpError(413, 'La foto pesa demasiado. El máximo es 12 MB; prueba con una foto más ligera.')); }
+    if (declared > limit) { req.resume(); return reject(new HttpError(413, muyGrande)); }
     const chunks = []; let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) { reject(new HttpError(413, 'La foto pesa demasiado. El máximo es 12 MB; prueba con una foto más ligera.')); req.destroy(); return; }
+      if (size > limit) { reject(new HttpError(413, muyGrande)); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
@@ -91,7 +101,7 @@ function readBody(req, limit) {
 // multipart/form-data mínimo: devuelve { campos: {nombre: texto}, archivos: {nombre: {data, type, filename}} }
 function parseMultipart(buf, contentType) {
   const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
-  if (!m) throw new HttpError(400, 'No pude leer lo que enviaste. Inténtalo otra vez.');
+  if (!m) throw new HttpError(400, 'No pudimos leer lo que enviaste. Inténtalo otra vez.');
   const delim = Buffer.from('--' + (m[1] || m[2]).trim());
   const campos = {}, archivos = {};
   let pos = buf.indexOf(delim);
@@ -122,12 +132,12 @@ async function normalizePhoto(data, outPath) {
     // metadata() solo lee la cabecera: el tope de píxeles se aplica ANTES de decodificar (una imagen enorme puede pesar muy poco).
     const meta = await sharp(data, { failOn: 'none', limitInputPixels: false }).metadata();
     if (!meta.width || !meta.height) throw new Error('sin tamaño');
-    if (meta.width * meta.height > MAX_PIXELS) throw new HttpError(413, 'La foto es demasiado grande. Tómala con la cámara normal del teléfono o mándame una captura de pantalla.');
+    if (meta.width * meta.height > MAX_PIXELS) throw new HttpError(413, 'La foto es demasiado grande. Tómala con la cámara normal del teléfono o mándanos una captura de pantalla.');
     if (meta.width < 200 || meta.height < 200) throw new HttpError(400, 'La foto es muy chiquita. Toma una más grande, donde tu artículo se vea completo.');
     await sharp(data, { failOn: 'none', limitInputPixels: MAX_PIXELS }).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toFile(outPath);
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    throw new HttpError(400, 'No pude abrir esa foto. Prueba con otra, o tómale una captura de pantalla y sube la captura.');
+    throw new HttpError(400, 'No pudimos abrir esa foto. Prueba con otra, o tómale una captura de pantalla y sube la captura.');
   }
 }
 
@@ -145,6 +155,33 @@ async function normalizeLogo(data, outPath) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(400, 'No pudimos abrir ese logo. Prueba con otra imagen (PNG o JPG) o quítalo.');
   }
+}
+
+// De quién viene la petición (detrás del proxy de Railway llega en X-Forwarded-For). Solo se usa en memoria para topes; no se guarda.
+const ipDe = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '?';
+// Tope simple por clave y ventana, en memoria.
+function tope(max, ventanaMs) {
+  const m = new Map();
+  return (clave) => {
+    const ahora = Date.now();
+    if (m.size > 5000) for (const [k, v] of m) if (ahora - v.t > ventanaMs) m.delete(k);
+    const v = m.get(clave);
+    if (!v || ahora - v.t > ventanaMs) { m.set(clave, { t: ahora, n: 1 }); return true; }
+    return ++v.n <= max;
+  };
+}
+// Códigos de acceso equivocados: 10 por dirección cada 10 minutos; después, a esperar (frena la fuerza bruta).
+const MAX_CODIGOS_MALOS = +(process.env.PEV_MAX_CODIGOS_MALOS || 10);
+const codigosMalos = new Map();
+function exigirCodigo(req, given) {
+  if (!ACCESS_CODE) return;
+  const ip = ipDe(req), ahora = Date.now(), v = codigosMalos.get(ip);
+  const vivo = v && ahora - v.t < 600000 ? v : null;
+  if (vivo && vivo.n >= MAX_CODIGOS_MALOS) throw new HttpError(429, 'Demasiados intentos con un código incorrecto. Espera unos minutos y vuelve a intentarlo.');
+  if (checkCode(given)) return;
+  if (codigosMalos.size > 5000) codigosMalos.clear();
+  codigosMalos.set(ip, vivo ? { t: vivo.t, n: vivo.n + 1 } : { t: ahora, n: 1 });
+  throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.');
 }
 
 function checkCode(given) {
@@ -246,7 +283,8 @@ const SIMPLE = {
   hechos: ['Revisor de datos', 'Revisó que no haya datos inventados'],
   escenografo: ['Escenógrafo', 'Preparó el lugar donde se ve tu artículo'],
   render: ['Editor', 'Armó tu video'],
-  fidelidad: ['Revisor de tu artículo', 'Comprobó que tu artículo se vea igual que en tu foto'],
+  fidelidad: ['Revisor de tu artículo', 'Comparó el artículo del video con tu foto'],
+  negocio: ['Identidad del negocio', 'Puso el nombre y el logo de tu negocio, tal cual los diste'],
   estudio: ['Fotógrafo', 'Tomó la foto de estudio de tu artículo'],
   fotografo: ['Fotógrafo', 'Tomó la foto de estudio de tu artículo'],
   camarografo: ['Camarógrafo', 'Le dio movimiento a la toma'],
@@ -265,7 +303,39 @@ const EQUIPOS = {
   presentador: ['analista', 'director', 'guionista', 'hechos', 'casting', 'actor', 'escucha', 'render'],
   producto: ['analista', 'director', 'hechos', 'estudio', 'camarografo', 'render', 'fidelidad'],
 };
-const equipoDe = (job) => EQUIPOS[plantillaPrevista(job)].map((agente) => ({ agente, nombre: SIMPLE[agente][0] }));
+// Qué es cada integrante, dicho con verdad (campo `tipo`, aditivo, en `equipo[]` y en `resultado.bitacora[]`):
+//   'ia'       usa un modelo de IA (de lenguaje, de imagen o de video); los revisores de datos y de la grabación usan modelo + reglas
+//   'regla'    comprobación automática, sin modelo
+//   'programa' software que no es IA (el editor arma el video con FFmpeg; la identidad del negocio pone nombre y logo tal cual)
+// El revisor del artículo depende del anuncio: en los de personaje el artículo es la foto del vendedor tal cual y no corre ningún
+// modelo (salvo que PEV_UGC_HOLD ponga el artículo en manos del personaje); en el de producto sí compara con un modelo.
+const SIN_COMPARAR = /por construcción|No hay artículo en pantalla/i; // así lo deja dicho el motor cuando no hubo nada que comparar
+const HOLD_ON = ['ref', 'frame'].includes(process.env.PEV_UGC_HOLD);
+function tipoDe(agente, plantilla, hizo) {
+  if (agente === 'render' || agente === 'negocio') return 'programa';
+  if (agente === 'fidelidad') return hizo !== undefined ? (SIN_COMPARAR.test(hizo) ? 'regla' : 'ia') : plantilla === 'producto' || (plantilla === 'ugc' && HOLD_ON) ? 'ia' : 'regla';
+  return 'ia';
+}
+// Lo que hizo el revisor del artículo cuando no hubo comparación: se dice tal cual, no «comprobó que se vea igual».
+// La nota TEMPRANA del revisor (src/pipeline.mjs → analyze) solo mira el recorte de la foto, antes de que exista video: lleva
+// su propio título y `parcial: true` para que la pantalla de espera no lo dé por terminado. Sin foto, el analista solo leyó.
+const SOLO_RECORTE = /^(?:El artículo cabe entero en la foto|Recorte con problema|No pude recortar el artículo)/;
+const SIN_ARTICULO = /No hay artículo en pantalla/i; // anuncio sin foto: no hay nada que revisar y la nota no se muestra
+const esRecorte = (ev) => ev.agente === 'fidelidad' && SOLO_RECORTE.test(String(ev.hizo || ''));
+const sobra = (ev, conFoto) => ev.agente === 'fidelidad' && (SIN_ARTICULO.test(String(ev.hizo || '')) || (!conFoto && !esRecorte(ev) && SIN_COMPARAR.test(String(ev.hizo || ''))));
+const tituloDe = (agente, hizo, conFoto = true) => (agente === 'fidelidad' && SOLO_RECORTE.test(hizo || '') ? 'Revisó el recorte de tu foto'
+  : agente === 'fidelidad' && SIN_COMPARAR.test(hizo || '') ? 'Usó tu foto tal cual, sin redibujarla'
+  : agente === 'analista' && !conFoto ? 'Leyó lo que escribiste' : SIMPLE[agente][1]);
+const ROL_SIN_COMPARAR = 'en este anuncio tu artículo es tu foto tal cual: ningún modelo la redibuja, así que no hubo nada que comparar';
+const ROL_RECORTE = 'revisa que tu artículo salga completo en la foto, antes de hacer el video';
+const ROL_SIN_FOTO = 'lee lo que escribiste y aparta los datos que nos diste';
+const equipoDe = (job) => {
+  const tpl = plantillaPrevista(job), lista = [...EQUIPOS[tpl]];
+  // Solo si el vendedor dio nombre o logo, y solo en el primer video: en un «Cambiar algo» el motor reutiliza la identidad
+  // guardada y no emite esa nota (se quedaría «esperando» para siempre).
+  if ((job.negocio || job.logo) && !job.cambio) lista.splice(1, 0, 'negocio');
+  return lista.map((agente) => ({ agente, nombre: SIMPLE[agente][0], tipo: tipoDe(agente, tpl) }));
+};
 // A qué agente pertenece cada aviso de «estoy en esto» del motor (texto → agente), para marcarlo como «trabajando».
 const QUIEN_PASO = [
   [/tu audio/i, 'oido'], [/Viendo tu foto|Leyendo lo que ofreces/i, 'analista'], [/Decidiendo cómo/i, 'director'],
@@ -279,8 +349,8 @@ const SHOW_DETAIL = new Set(['analista', 'director', 'escenografo', 'estudio', '
 const clean = (s) => String(s || '').replace(/\s*\((?:[^()]*→[^()]*|reusado)\)/g, '').replace(/\s+/g, ' ').trim();
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 // Lo que sale en respuestas públicas no lleva errores crudos del proveedor ni las palabras del vendedor.
-const safe = (s) => String(s || '').replace(/Motivo:\s[\s\S]*$/, 'Motivo: un fallo interno del servicio.').replace(/No pude medir:\s[\s\S]*$/, 'No pude medir el video.');
-const safeNote = (b) => ({ ...b, hizo: b.agente === 'oido' ? 'Transcribí tu audio.' : safe(b.hizo), porque: safe(b.porque) });
+const safe = (s) => String(s || '').replace(/Motivo:\s[\s\S]*$/, 'Motivo: un fallo interno del servicio.').replace(/No pude medir:\s[\s\S]*$/, 'No pudimos medir el video.');
+const safeNote = (b) => ({ ...b, hizo: b.agente === 'oido' ? 'Transcribimos tu audio.' : safe(b.hizo), porque: safe(b.porque) });
 // Piezas que una nota puede traer para ENSEÑAR en la pantalla de espera (campo `ver` de la nota; lo pone el motor):
 //   ver.guion        lo que dirá el personaje (ya revisado)           → paso.guion       texto corto
 //   ver.veredicto    'pasa' | 'rechazado' (un revisor decidió)        → paso.veredicto
@@ -297,12 +367,12 @@ function piezasDe(ver) {
   if (typeof ver.revisa === 'string' && Object.hasOwn(SIMPLE, ver.revisa)) out.revisa = SIMPLE[ver.revisa][0];
   return out;
 }
-function toPaso(ev) {
+function toPaso(ev, conFoto = true) {
   if (ev.type === 'paso') { const texto = clean(ev.texto), q = QUIEN_PASO.find(([re]) => re.test(texto)); return { tipo: 'paso', texto, ...(q ? { agente: q[1] } : {}) }; }
   ev = safeNote(ev);
   const rol = String(ev.rol || '');
-  const [nombre, titulo] = SIMPLE[ev.agente] || [rol.split(':')[0] || 'Agente', cap(clean(rol.split(':').slice(1).join(':')).replace(/\s*\([^()]*\)/g, '')) || 'Terminó su parte'];
-  const p = { tipo: 'nota', agente: ev.agente, nombre, titulo, ok: ev.ok !== false };
+  const [nombre, titulo] = SIMPLE[ev.agente] ? [SIMPLE[ev.agente][0], tituloDe(ev.agente, ev.hizo, conFoto)] : [rol.split(':')[0] || 'Agente', cap(clean(rol.split(':').slice(1).join(':')).replace(/\s*\([^()]*\)/g, '')) || 'Terminó su parte'];
+  const p = { tipo: 'nota', agente: ev.agente, nombre, titulo, ok: ev.ok !== false, ...(esRecorte(ev) ? { parcial: true } : {}) };
   if (ev.ok === false || SHOW_DETAIL.has(ev.agente) || !SIMPLE[ev.agente]) {
     // Solo la primera frase: lo demás (conteos, medidas) se lee completo en «Cómo lo hicieron los agentes».
     const d = ev.ok === false ? clean(ev.hizo) : (/^.*?[.!?](?=\s|$)/.exec(clean(ev.hizo))?.[0] || clean(ev.hizo));
@@ -355,9 +425,10 @@ function publicResult(job, r) {
     video: entregable ? { url: `${base}/video.mp4${v}`, poster: `${base}/video.jpg${v}`, duracion: r.video?.duration, ancho: r.video?.width, alto: r.video?.height } : null,
     ...(entregable ? { publicacion_url: `${base}/publicacion.txt${v}` } : {}),
     publicacion: entregable ? r.publicacion || {} : {},
-    sugerencias: (r.sugerencias || []).map((s) => ({ tip: conVoz(r) && tipDeMusica(s) ? 'Tu video ya trae voz. Si quieres, súmale música bajita al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)' : s.tip, why: s.why, ...(s.source ? { source: s.source } : {}) })),
+    sugerencias: (r.sugerencias || []).map((s) => ({ tip: conVoz(r) && tipDeMusica(s) ? 'Tu video ya trae voz. Si quieres, súmale música bajita al subirlo a tus redes (Reels y TikTok te dejan elegir una canción gratis ahí mismo)' : s.tip, why: s.why, ...(s.source ? { source: s.source } : {}) })),
     decisiones: entregable ? r.decisiones || [] : [],
-    bitacora: (r.bitacora || []).map(safeNote).map((b) => ({ agente: b.agente, nombre: (SIMPLE[b.agente] || [String(b.rol || '').split(':')[0]])[0], rol: String(b.rol || '').split(':').slice(1).join(':').trim(), hizo: b.hizo, porque: b.porque, ok: b.ok !== false })),
+    bitacora: (r.bitacora || []).filter((b) => !sobra(b, job.foto)).map(safeNote).map((b) => ({ agente: b.agente, nombre: (SIMPLE[b.agente] || [String(b.rol || '').split(':')[0]])[0], tipo: tipoDe(b.agente, r.template, b.hizo || ''),
+      rol: b.agente === 'fidelidad' && SIN_COMPARAR.test(b.hizo || '') ? ROL_SIN_COMPARAR : esRecorte(b) ? ROL_RECORTE : b.agente === 'analista' && !job.foto ? ROL_SIN_FOTO : String(b.rol || '').split(':').slice(1).join(':').trim(), hizo: b.hizo, porque: b.porque, ok: b.ok !== false })),
     segundos: Math.round((r.ms_total || 0) / 1000),
   };
   if (!out.entregable) {
@@ -368,6 +439,9 @@ function publicResult(job, r) {
     } else if (r.fact_check && r.fact_check.ok === false) {
       out.motivo = 'No pudimos comprobar que el anuncio dijera solo lo que tú nos contaste. Preferimos no entregarte un anuncio que afirme algo que no dijiste.';
       out.que_hacer = 'Vuelve a intentarlo en un momento. Si se repite, cuéntanos lo que vendes con frases cortas: qué es, en qué estado está y cuánto cuesta.';
+    } else if (!job.foto) {
+      out.motivo = 'El video no pasó nuestra revisión y preferimos no entregártelo así.';
+      out.que_hacer = 'Vuelve a intentarlo en un momento; lo que escribiste sigue aquí.';
     } else {
       out.motivo = 'Al revisar el video, tu artículo no se veía igual que en tu foto. Preferimos no entregarte un anuncio que muestre algo distinto a lo que vendes.';
       out.que_hacer = 'Toma otra foto con buena luz, con el artículo completo y sin que lo tape nada, y vuelve a intentarlo.';
@@ -376,7 +450,7 @@ function publicResult(job, r) {
   return out;
 }
 
-function friendlyError(e) {
+function friendlyError(e, conFoto = true) {
   if (e instanceof HttpError) return e.message;
   const m = String(e?.message || e);
   // El motor marca como públicos (e.publico) los errores que escribió para la persona: se muestran tal cual, acotados.
@@ -384,9 +458,10 @@ function friendlyError(e) {
   if (/VERTEX_API_KEY|VERTEX_KEY_REF|VERTEX_PROJECT|API key|PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b/i.test(m)) return 'El servicio no está bien conectado en este momento. Ya es cosa nuestra; inténtalo más tarde.';
   if (/RESOURCE_EXHAUSTED|\b429\b|quota/i.test(m)) return 'Hay mucha gente haciendo videos ahorita. Espera un par de minutos y vuelve a intentarlo.';
   if (/tardó demasiado/.test(m)) return m;
-  return ERROR_GENERICO;
+  return conFoto ? ERROR_GENERICO : ERROR_GENERICO_SIN_FOTO;
 }
 const ERROR_GENERICO = 'Algo falló de nuestro lado mientras hacíamos tu video. Inténtalo otra vez; tu texto y tu foto siguen aquí.';
+const ERROR_GENERICO_SIN_FOTO = 'Algo falló de nuestro lado mientras hacíamos tu video. Inténtalo otra vez; tu texto sigue aquí.';
 // El mismo fallo, dicho para un cambio: ahí no se pierde nada y lo que sigue es pedir otro cambio.
 const motivoCambio = (e) => { const m = friendlyError(e); return m === ERROR_GENERICO ? 'Algo falló de nuestro lado.' : m; };
 
@@ -398,49 +473,51 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', stop, { once: true });
 });
 
-// Resultado de ejemplo para el modo simulado. Es FICTICIO y lo dice: ningún modelo ve la foto ni el texto. Reproduce la
-// bitácora de la plantilla con personaje, con sus piezas (`ver`): el guion, la cara del personaje, un rechazo y los vistos buenos.
+// Resultado de ejemplo para el modo simulado. Es FICTICIO y lo dice: ningún modelo ve la foto ni el texto. Imita el camino
+// REAL por defecto de la plantilla con personaje: guion, personaje con las manos vacías, una toma descartada por el revisor de la
+// grabación, la toma buena y el video con la foto tal cual. La revisión con comparación lado a lado (el revisor del artículo
+// rechazando a casting) solo existe cuando PEV_UGC_HOLD pone el artículo en manos del personaje: aquí sale solo con esa variable.
+// El guion y la publicación de muestra se arman con lo que la persona escribió: nada de precios ni compromisos inventados.
 // `_pasos`: avisos de «estoy en esto» que salen antes de la nota. `_archivos`: [ejemplo en server/simulado, destino en la carpeta de trabajo].
 const SIM = 'Ejemplo simulado';
 const ROL = {
-  analista: 'Analista: mira la foto y separa lo que SE VE de lo que el vendedor DIJO', director: 'Director: decide el video y lo explica',
-  guionista: 'Guionista: escribe lo que dice el personaje, solo con lo que el vendedor confirmó', hechos: 'Verificador de hechos: rechaza cifras y afirmaciones que el vendedor no dijo',
-  casting: 'Casting: crea la imagen del personaje FICTICIO que presenta el anuncio', actor: 'Actuación: un modelo de video anima la imagen del personaje diciendo el guion',
-  escucha: 'Revisor del clip: transcribe lo que de verdad se dijo y mira los cuadros', render: 'Render: arma el video', fidelidad: 'Verificador de fidelidad: compara contra la foto original',
+  analista: 'Analista: mira tu foto, lee lo que escribiste y aparta los datos que nos diste', director: 'Director: decide el video y lo explica',
+  guionista: 'Guionista: escribe lo que dice el personaje, solo con lo que nos confirmaste', hechos: 'Verificador de hechos: detiene cifras y afirmaciones que no nos dijiste',
+  casting: 'Casting: crea la imagen de la persona que presenta el anuncio; no existe, la hacemos con IA', actor: 'Actuación: graba a esa persona diciendo el guion, con un modelo de video',
+  escucha: 'Revisor de la grabación: escucha lo que de verdad se dijo y mira la imagen', render: 'Render: arma el video', fidelidad: 'Verificador de fidelidad: compara contra tu foto original',
+  negocio: 'Identidad del negocio: pone el nombre y el logo que nos diste, tal cual',
 };
 const nota = (agente, hizo, porque, extra = {}) => ({ agente, rol: ROL[agente], hizo, porque, ...extra });
-function ejemploSimulado(conFoto) {
-  const guion = conFoto ? 'Mira esta vela con aroma a cereza. Cuesta 300 pesos y hacen envíos a todo México. Manda mensaje para pedirla.'
-    : '¿Batallas con tu declaración de impuestos? Aquí te ayudan desde 500 pesos. Manda mensaje y pide informes.';
+// Lo que la persona escribió a mano (el primer renglón; los datos de los chips van en el segundo), acotado y sin cortar palabras.
+const recorte = (texto, max) => { const t = verTexto(String(texto || '').split('\n')[0], 400); return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '…' : t; };
+function ejemploSimulado(conFoto, sellerText = '') {
+  const dicho = recorte(sellerText, 120) || 'Aquí va lo que nos cuentes.';
+  const guion = `${dicho} (Guion simulado: repite lo que escribiste.)`;
   const personaje = { ver: { imagen: 'personaje.png' }, _archivos: [['personaje.jpg', 'personaje.png']] };
+  const grabar = { _pasos: ['Grabando al personaje (esto es lo que más tarda)…'] }, oir = { _pasos: ['Escuchando lo que dijo para comprobarlo…'] };
   const bitacora = [
-    nota('analista', `${SIM}: no se analizó ${conFoto ? 'tu foto' : 'tu texto'}.`, 'El modo simulado sirve para ver la interfaz sin gastar.', { _pasos: [conFoto ? 'Viendo tu foto…' : 'Leyendo lo que ofreces…'] }),
-    nota('guionista', `${SIM}. Guion: «${guion}»`, 'Sin modelos: es un guion de muestra.', { _pasos: ['Decidiendo cómo presentarlo…', 'Escribiendo lo que va a decir…'], ver: { guion } }),
+    nota('analista', `${SIM}: no analizamos ${conFoto ? 'tu foto' : 'tu texto'}.`, 'El modo simulado sirve para ver la interfaz sin gastar.', { _pasos: [conFoto ? 'Viendo tu foto…' : 'Leyendo lo que ofreces…'] }),
+    nota('guionista', `${SIM}. Guion: «${guion}»`, 'Sin modelos: el guion de muestra repite tus palabras.', { _pasos: ['Decidiendo cómo presentarlo…', 'Escribiendo lo que va a decir…'], ver: { guion } }),
     nota('hechos', `${SIM}: así se ve cuando el guion pasa la revisión de datos.`, 'Sin modelos.', { ok: true, ver: { veredicto: 'pasa', revisa: 'guionista' } }),
-    nota('director', `${SIM}: se usa un plan de muestra.`, 'Sin modelos.'),
-    ...(conFoto ? [
-      nota('casting', `${SIM}: primer intento, con el personaje sosteniendo el artículo.`, 'Sin modelos.', { _pasos: ['Creando al personaje con tu artículo en las manos…'] }),
+    nota('director', `${SIM}: usamos un plan de muestra.`, 'Sin modelos.'),
+    ...(conFoto && HOLD_ON ? [
+      nota('casting', `${SIM}: primer intento, con el personaje sosteniendo el artículo.`, 'Sin modelos.', { _pasos: ['Creando al personaje con tu artículo…'] }),
       nota('fidelidad', `${SIM}: en esa imagen el artículo ya no era el de la foto, así que no se usa.`, 'Regla: un modelo solo puede redibujar el artículo si se comprueba contra la foto original que es el mismo.',
         { ok: false, ver: { veredicto: 'rechazado', revisa: 'casting', comparacion: 'ugc/cuadro_1_lado_a_lado.jpg' }, _archivos: [['comparacion.jpg', 'ugc/cuadro_1_lado_a_lado.jpg']] }),
-      nota('casting', `${SIM}: personaje de muestra, con las manos vacías.`, 'Sin modelos.', { _pasos: ['Creando al personaje que lo presenta…'], ...personaje }),
-      nota('actor', `${SIM}: no se grabó nada.`, 'Sin modelos.', { _pasos: ['Grabando al personaje (esto es lo que más tarda)…'] }),
-      nota('escucha', `${SIM}: así se ve cuando lo dicho coincide con el guion.`, 'Sin modelos.', { ok: true, _pasos: ['Escuchando lo que dijo para comprobarlo…'], ver: { veredicto: 'pasa', revisa: 'actor' } }),
-    ] : [
-      nota('casting', `${SIM}: personaje de muestra.`, 'Sin modelos.', { _pasos: ['Creando al personaje que lo presenta…'], ...personaje }),
-      nota('actor', `${SIM}: no se grabó nada.`, 'Sin modelos.', { _pasos: ['Grabando al personaje (esto es lo que más tarda)…'] }),
-      nota('escucha', `${SIM}: así se ve cuando la grabación dice otro precio y no se usa.`, 'Sin modelos.', { ok: false, _pasos: ['Escuchando lo que dijo para comprobarlo…'], ver: { veredicto: 'rechazado', revisa: 'actor' } }),
-      nota('actor', `${SIM}: segunda grabación de muestra.`, 'Sin modelos.', { _pasos: ['Repitiendo la grabación…'] }),
-      nota('escucha', `${SIM}: así se ve cuando lo dicho coincide con el guion.`, 'Sin modelos.', { ok: true, _pasos: ['Escuchando lo que dijo para comprobarlo…'], ver: { veredicto: 'pasa', revisa: 'actor' } }),
-    ]),
-    nota('render', `${SIM}: se entrega un video de muestra del repositorio.`, 'Sin render.', { _pasos: ['Armando tu video…'] }),
-    ...(conFoto ? [nota('fidelidad', `${SIM}: no se midió nada.`, 'El video de muestra no es de tu artículo.', { ok: true, ver: { veredicto: 'pasa', revisa: 'render' } })] : []),
+    ] : []),
+    nota('casting', `${SIM}: personaje de muestra, con las manos vacías.`, 'Sin modelos.', { _pasos: ['Creando al personaje que lo presenta…'], ...personaje }),
+    nota('actor', `${SIM}: no grabamos nada.`, 'Sin modelos.', grabar),
+    nota('escucha', `${SIM}: así se ve cuando una toma no dice lo que revisamos y la descartamos.`, 'Sin modelos.', { ok: false, ...oir, ver: { veredicto: 'rechazado', revisa: 'actor' } }),
+    nota('actor', `${SIM}: segunda toma de muestra.`, 'Sin modelos.', { _pasos: ['Repitiendo la grabación…'] }),
+    nota('escucha', `${SIM}: así se ve cuando lo dicho coincide con el guion.`, 'Sin modelos.', { ok: true, ...oir, ver: { veredicto: 'pasa', revisa: 'actor' } }),
+    nota('render', `${SIM}: entregamos un video de muestra del repositorio.`, 'Sin render.', { _pasos: ['Armando tu video…'] }),
+    ...(conFoto ? [nota('fidelidad', `${SIM}: en un video real con personaje aquí no se compara nada (fidelidad por construcción): el artículo que sale es tu foto tal cual.`, 'El video de muestra no es de tu artículo.', { ok: true, ver: { veredicto: 'pasa', revisa: 'render' } })] : []),
   ];
-  const listing = conFoto
-    ? { marketplace_title: 'Vela artesanal con aroma a cereza (ejemplo simulado)', marketplace_description: 'Vela decorativa. $300. Este es un resultado de ejemplo: en modo simulado no se hace un video con tu foto.', whatsapp_message: 'Hola, vendo esta vela con aroma a cereza en $300. (Ejemplo simulado.)' }
-    : { marketplace_title: 'Declaraciones de impuestos (ejemplo simulado)', marketplace_description: 'Desde $500. Este es un resultado de ejemplo: en modo simulado no se hace un video con tu texto.', whatsapp_message: 'Hola, hago declaraciones de impuestos desde $500. (Ejemplo simulado.)' };
+  const aviso = `Este es un resultado de ejemplo: en modo simulado no hacemos un video con ${conFoto ? 'tu foto' : 'tu texto'}.`;
+  const listing = { marketplace_title: `${recorte(sellerText, 60) || 'Tu anuncio'} (ejemplo simulado)`, marketplace_description: `${dicho}\n\n${aviso}`, whatsapp_message: `${dicho} (Ejemplo simulado.)` };
   return {
     entregable: true, bitacora,
-    sugerencias: [{ tip: 'Di dónde entregas', why: 'Es de lo primero que pregunta quien quiere comprar.' }, { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)', why: 'En modo simulado es solo una muestra de cómo se ve una sugerencia.' }],
+    sugerencias: [{ tip: 'Di dónde entregas', why: 'Es de lo primero que pregunta quien quiere comprar.' }, { tip: 'Ponle música al subirlo a tus redes (Reels y TikTok te dejan elegir una canción gratis ahí mismo)', why: 'En modo simulado es solo una muestra de cómo se ve una sugerencia.' }],
     plan: { listing, decisions: ['Modo simulado: estas decisiones son de ejemplo; ningún modelo vio tu foto ni tu texto.'] },
     fact_check: { ok: true, problems: [] }, fidelity: { ok: true }, video: {}, trace: [],
   };
@@ -449,23 +526,25 @@ function ejemploSimulado(conFoto) {
 // Modo simulado: reproduce pasos y resultado sin llamar al motor ni gastar. Por defecto, el ejemplo de arriba (plantilla con
 // personaje); con PEV_FAKE_DIR, el resultado guardado en esa carpeta (si no tiene result.json, el ejemplo con el video del repo).
 // «simular sordo»: ignora la cancelación, como un paso del motor que no se puede cortar a la mitad.
-async function fakeRun({ sellerText, imagePath, template, workDir, feedback, onEvent, signal }) {
+async function fakeRun({ sellerText, imagePath, template, workDir, feedback, negocio, onEvent, signal }) {
   if (/\bsimular sordo\b/i.test(sellerText)) signal = undefined;
   const conFoto = !!imagePath, tpl = plantillaPrevista({ plantilla: template, foto: conFoto });
   const guardado = !!FAKE_DIR && (await exists(path.join(FAKE_DIR, 'result.json')));
   const ejemplos = path.join(WEB_DIR, 'ejemplos');
-  // Sin carpeta indicada, si esta máquina tiene una corrida real de la plantilla con personaje se usa su video (trae voz); en un clon limpio, el del repo.
-  const real = path.join(ROOT, 'out', 'ugc', 'vela-lite');
+  // Video de muestra del repo, con persona y voz como el real: con foto, el de las velas; sin foto, el de las clases de inglés.
+  // (velas.mp4, sin persona, queda de respaldo si faltaran.)
+  const muestra = conFoto ? 'neg-vela' : 'neg-ingles', base = (await exists(path.join(ejemplos, `${muestra}.mp4`))) ? muestra : 'velas';
   const src = guardado ? { video: path.join(FAKE_DIR, 'video.mp4'), poster: path.join(FAKE_DIR, 'video.jpg'), pub: path.join(FAKE_DIR, 'publicacion.txt') }
-    : !FAKE_DIR && conFoto && (await exists(path.join(real, 'video.mp4'))) ? { video: path.join(real, 'video.mp4'), poster: path.join(real, 'video.jpg'), pub: null }
-    : { video: path.join(ejemplos, 'velas.mp4'), poster: path.join(ejemplos, 'velas.jpg'), pub: null };
-  const r = guardado ? JSON.parse(await readFile(path.join(FAKE_DIR, 'result.json'), 'utf8')) : ejemploSimulado(conFoto);
+    : { video: path.join(ejemplos, `${base}.mp4`), poster: path.join(ejemplos, `${base}.jpg`), pub: null };
+  const r = guardado ? JSON.parse(await readFile(path.join(FAKE_DIR, 'result.json'), 'utf8')) : ejemploSimulado(conFoto, sellerText);
   const logs = { analista: 'Viendo tu foto…', director: 'Decidiendo cómo presentarlo…', hechos: 'Revisando que no haya datos inventados…', escenografo: 'Preparando el lugar…', render: 'Armando tu video…', fidelidad: 'Midiendo que tu artículo se vea igual que en la foto…' };
   const notes = r.bitacora || [];
+  // Con nombre o logo del negocio, el ejemplo también enseña ese paso (después del analista, como en el motor).
+  if (!guardado && negocio) notes.splice(1, 0, nota('negocio', `${SIM}: en un video real aquí se ponen tu nombre y tu logo tal cual; el video de muestra no los lleva.`, 'Sin modelos: nombre y logo no pasan por ninguna IA.'));
   r.bitacora = notes.map(({ _pasos, _archivos, ...n }) => n);
   const step = FAKE_MS / (notes.length || 1);
   // Un error que el motor escribió para la persona (e.publico): debe llegar tal cual.
-  if (/\bsimular error publico\b/i.test(sellerText + ' ' + (feedback || ''))) { await sleep(step, signal); throw Object.assign(new Error('No pude hacer el video con el personaje (ejemplo simulado). Vuelve a intentarlo en un momento o sube una foto de lo que ofreces.'), { publico: true }); }
+  if (/\bsimular error publico\b/i.test(sellerText + ' ' + (feedback || ''))) { await sleep(step, signal); throw Object.assign(new Error('No pudimos hacer el video con el personaje (ejemplo simulado). Vuelve a intentarlo en un momento o sube una foto de lo que ofreces.'), { publico: true }); }
   if (/\bsimular error\b/i.test(sellerText + ' ' + (feedback || ''))) { await sleep(step, signal); throw new Error('error simulado'); }
   // Rechazo de hechos: el motor sale antes de hacer video (resultado válido sin MP4).
   if (/\bsimular rechazo\b/i.test(sellerText + ' ' + (feedback || ''))) { await sleep(step, signal); return { ...r, entregable: false, video: null, fidelity: { ok: null, omitida: true }, fact_check: { ok: false, problems: [{ number: '3', text: '$3' }] }, template: 'producto', publicacion: {}, decisiones: [], ms_total: FAKE_MS }; }
@@ -494,7 +573,7 @@ async function ensureExtras(dir, r) {
   if (!(await exists(path.join(dir, 'video.jpg'))) && r.video?.poster && (await exists(r.video.poster))) await copyFile(r.video.poster, path.join(dir, 'video.jpg')).catch(() => {});
   if (!(await exists(path.join(dir, 'publicacion.txt'))) && r.publicacion?.titulo) {
     const tips = (r.sugerencias || []).map((t) => `• ${t.tip}. ${t.why}`).join('\n');
-    await writeFile(path.join(dir, 'publicacion.txt'), `${r.publicacion.titulo}\n\n${r.publicacion.descripcion}\n\n— WhatsApp —\n${r.publicacion.whatsapp}\n${tips ? `\n— Para que rinda más —\n${tips}\n` : ''}`);
+    await writeFile(path.join(dir, 'publicacion.txt'), `${r.publicacion.titulo}\n\n${r.publicacion.descripcion}\n\n— Versión corta —\n${r.publicacion.whatsapp}\n${tips ? `\n— Para que rinda más —\n${tips}\n` : ''}`);
   }
 }
 
@@ -518,7 +597,8 @@ async function work(job) {
   const onEvent = (ev) => {
     if (!vigente()) return;
     try {
-      const paso = { ...toPaso(ev), t: Date.now() - job.inicio };
+      if (ev.type === 'nota' && sobra(ev, job.foto)) return; // sin foto no hay «revisor de tu artículo»
+      const paso = { ...toPaso(ev, job.foto), t: Date.now() - job.inicio };
       job.pasos.push(paso);
       if (ev.type === 'nota' && ev.ver && typeof ev.ver === 'object') for (const clave of Object.keys(PIEZAS)) if (ev.ver[clave]) publicarPieza(job, vista, tmp, clave, ev.ver[clave], paso).catch(() => {});
     } catch { /* un evento raro no tumba el trabajo */ }
@@ -527,6 +607,7 @@ async function work(job) {
   const imagePath = job.foto ? path.join(dir, 'foto.jpg') : undefined;
   const ac = new AbortController();
   let timer, run, vencido = false;
+  const reg = { estado: 'error' }; // lo que se anota en el registro de uso al terminar
   try {
     await mkdir(tmp, { recursive: true });
     // «Cambiar algo» parte del estado del motor de la última versión terminada (análisis, cambios acumulados, recorte).
@@ -544,6 +625,7 @@ async function work(job) {
     await ensureExtras(tmp, r);
     if (!(await exists(path.join(tmp, 'video.mp4'))) && r.entregable !== false) throw new Error('el motor no dejó video.mp4');
     if (!vigente()) throw new Error('intento reemplazado por uno más nuevo');
+    try { Object.assign(reg, { plantilla: r.template, variante: r.video?.variant, guion: r.ugc?.guion || r.plan?.guion, publicacion: r.publicacion, consejos: (r.sugerencias || []).map((x) => x.tip), costoUsd: r.costo_usd, tomas: (r.trace || []).filter((t) => /veo|clip|video/i.test(String(t.step || t.agente || t.model || ''))).length || undefined, estado: r.entregable === false ? 'no_entregable' : 'listo' }); } catch { reg.estado = r.entregable === false ? 'no_entregable' : 'listo'; } // el registro nunca tumba un video bueno
     if (r.entregable === false && job.previa) {
       // El cambio no pasó la revisión: no se publica nada de este intento (su carpeta se borra abajo) y sigue la versión anterior.
       restaurar(job, publicResult(job, r).motivo);
@@ -562,17 +644,20 @@ async function work(job) {
   } catch (e) {
     clearTimeout(timer);
     console.error(`[job ${job.id}] error:`, e?.stack || e);
+    reg.estado = 'error'; reg.error = friendlyError(e, job.foto);
     if (vigente()) {
       if (job.previa && (await exists(path.join(approvedDir(job.id), 'video.mp4')))) restaurar(job, motivoCambio(e)); // falló un cambio: sigue el video anterior
       else {
         job.previa = undefined;
         job.status = 'error';
-        job.error = friendlyError(e);
+        job.error = friendlyError(e, job.foto);
         await withdraw(job).catch(() => {});
       }
     }
   } finally {
     if (vigente()) { job.fin = Date.now(); job.intento = null; save(job); }
+    // Registro de uso (opcional, nunca bloquea): encargo y resultado, sin foto ni video.
+    registrarTrabajo({ ...reg, id: job.id, version: job.version, tipo: job.cambio ? 'cambio' : 'nuevo', conFoto: job.foto, conNegocio: !!job.negocio, conLogo: !!job.logo, encargo: job.texto, cambio: job.cambio, segundos: Math.round((Date.now() - job.inicio) / 1000), simulado: FAKE }).catch(() => {});
   }
   // El trabajo ya contestó; falta asegurarse de que el motor paró antes de soltar el cupo y borrar su carpeta.
   if (vencido && run) {
@@ -613,7 +698,7 @@ function enqueue(job) {
 // (código equivocado, fila llena, cuota del día agotada, demasiadas subidas a la vez) no ocupa memoria ni CPU.
 async function createJob(req, res) {
   const cab = req.headers['x-access-code'];
-  if (ACCESS_CODE && cab !== undefined && !checkCode(cab)) throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.');
+  if (ACCESS_CODE && cab !== undefined) exigirCodigo(req, cab);
   if (queue.length >= 20 || subiendo >= MAX_UPLOADS) throw new HttpError(503, 'Hay mucha gente haciendo videos ahorita. Espera unos minutos y vuelve a intentarlo.');
   if (cuota.agotada()) throw new HttpError(429, SIN_CUOTA);
   subiendo++;
@@ -626,7 +711,7 @@ async function admitir(req, res) {
   let texto, plantilla, codigo, fotoBuf, negocio, logoBuf;
   const token = randomBytes(18).toString('hex');
   if (isJson) {
-    let j; try { j = JSON.parse(body.toString('utf8')); } catch { throw new HttpError(400, 'No pude leer lo que enviaste. Inténtalo otra vez.'); }
+    const j = leerObjeto(body);
     ({ texto, plantilla, codigo, negocio } = j);
     if (negocio && typeof negocio === 'object') negocio = negocio.nombre;
     if (j.logo) {
@@ -653,19 +738,22 @@ async function admitir(req, res) {
       if (f.type && !f.type.startsWith('image/') && f.type !== 'application/octet-stream') throw new HttpError(400, 'Eso no parece una foto. Sube una imagen (JPG o PNG).');
       fotoBuf = f.data;
     }
-  } else throw new HttpError(415, 'No pude leer lo que enviaste. Inténtalo otra vez.');
+  } else throw new HttpError(415, 'No pudimos leer lo que enviaste. Inténtalo otra vez.');
 
-  if (!checkCode(req.headers['x-access-code'] || codigo)) throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.');
+  exigirCodigo(req, req.headers['x-access-code'] || codigo);
+  // `texto` es texto (no un objeto ni una lista) y dice algo: al menos una letra (solo emojis o signos no es un encargo).
+  if (texto != null && typeof texto !== 'string') throw new HttpError(400, 'No pudimos leer lo que enviaste. Inténtalo otra vez.');
   texto = String(texto || '').trim();
-  if (texto.length < 8) throw new HttpError(400, 'Cuéntame un poquito más: qué vendes y, si quieres, cuánto cuesta.');
+  if (texto.length >= 8 && !/\p{L}/u.test(texto)) throw new HttpError(400, 'Cuéntanos con palabras qué vendes y, si quieres, cuánto cuesta.');
+  if (texto.length < 8) throw new HttpError(400, 'Cuéntanos un poquito más: qué vendes y, si quieres, cuánto cuesta.');
   if (texto.length > MAX_TEXT) throw new HttpError(400, 'El texto es muy largo. Déjalo en lo más importante (unas 300 palabras).');
   plantilla = ['auto', 'producto', 'presentador', 'ugc'].includes(plantilla) ? plantilla : 'auto';
   if (fotoBuf && !fotoBuf.length) fotoBuf = undefined;
   if (logoBuf && !logoBuf.length) logoBuf = undefined;
   negocio = cleanNombre(typeof negocio === 'string' ? negocio : '');
   if (logoBuf && logoBuf.length > MAX_LOGO) throw new HttpError(413, 'El logo pesa demasiado. El máximo es 2 MB; prueba con una imagen más ligera o quítalo.');
-  if (!SERVICIOS && (!fotoBuf || plantilla === 'presentador')) { if (!fotoBuf) throw new HttpError(400, 'Me falta la foto de lo que vendes. Tómale una y vuelve a intentarlo.'); plantilla = 'producto'; }
-  if (plantilla === 'producto' && !fotoBuf) throw new HttpError(400, 'Para ese tipo de video necesito una foto de lo que vendes.');
+  if (!SERVICIOS && (!fotoBuf || plantilla === 'presentador')) { if (!fotoBuf) throw new HttpError(400, 'Nos falta la foto de lo que vendes. Tómale una y vuelve a intentarlo.'); plantilla = 'producto'; }
+  if (plantilla === 'producto' && !fotoBuf) throw new HttpError(400, 'Para ese tipo de video necesitamos una foto de lo que vendes.');
   if (queue.length >= 20) throw new HttpError(503, 'Hay mucha gente haciendo videos ahorita. Espera unos minutos y vuelve a intentarlo.');
 
   const id = randomBytes(12).toString('hex');
@@ -692,24 +780,30 @@ function jobView(job) {
 }
 
 async function changeJob(req, res, job) {
-  const body = await readBody(req, 64 * 1024);
-  let j; try { j = JSON.parse(body.toString('utf8')); } catch { throw new HttpError(400, 'No pude leer lo que enviaste. Inténtalo otra vez.'); }
-  if (!checkCode(req.headers['x-access-code'] || j.codigo)) throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.'); // un cambio también gasta
+  const body = await readBody(req, 64 * 1024, 'El cambio es muy largo. Dínoslo en una o dos frases.');
+  const j = leerObjeto(body);
+  exigirCodigo(req, req.headers['x-access-code'] || j.codigo); // un cambio también gasta
   // Editar es privado: la liga de lectura (el id) no basta si se exige la llave; una llave equivocada nunca pasa.
   const owner = ownerState(job, req.headers['x-owner-token'] || j.token);
   if (owner === 'invalido' || (owner === 'ausente' && OWNER_REQUIRED)) throw new HttpError(403, 'Solo quien hizo este video puede pedirle cambios. Ábrelo desde el mismo teléfono o navegador donde lo hiciste.');
+  if (j.texto != null && typeof j.texto !== 'string') throw new HttpError(400, 'No pudimos leer lo que enviaste. Inténtalo otra vez.');
   const texto = String(j.texto || '').trim();
-  if (texto.length < 3) throw new HttpError(400, 'Dime qué le cambio. Por ejemplo: «ponle el precio más grande».');
-  if (texto.length > 600) throw new HttpError(400, 'El cambio es muy largo. Dímelo en una o dos frases.');
-  if (job.status === 'en_cola' || job.status === 'trabajando') throw new HttpError(409, 'Todavía estoy trabajando en tu video. Espera a que termine para pedir un cambio.');
+  if (texto.length < 3 || !/\p{L}/u.test(texto)) throw new HttpError(400, 'Dinos qué le cambiamos. Por ejemplo: «ponle el precio más grande».');
+  if (texto.length > 600) throw new HttpError(400, 'El cambio es muy largo. Dínoslo en una o dos frases.');
+  if (job.status === 'en_cola' || job.status === 'trabajando') throw new HttpError(409, 'Todavía estamos trabajando en tu video. Espera a que terminemos para pedir un cambio.');
+  if (job.status === 'error') throw new HttpError(409, 'Ese video no se pudo terminar, así que no hay nada que cambiarle. Empieza uno nuevo, por favor.');
   if (job.cambios >= MAX_CHANGES) throw new HttpError(429, 'Ya hicimos varios cambios a este video. Empieza uno nuevo, por favor.');
   spendDaily();
+  // De aquí a que el trabajo queda «en cola» no hay ninguna espera (await): dos peticiones a la vez no pasan las dos la
+  // revisión de estado de arriba. Lo que sí espera (retirar la versión anterior) va después de marcarlo como ocupado.
   // Mientras se rehace no se sirve ningún video (status deja de ser 'listo'), pero la versión aprobada se guarda: si el cambio
   // falla, vuelve a servirse (restaurar). Sin versión aprobada que conservar (venía de un rechazo), se retira como antes.
   const conservar = job.status === 'listo' && job.aprobada != null && job.resultado?.entregable && job.resultado.video;
   if (conservar) { const { cambio_fallido, ...resultado } = job.resultado; job.previa = { version: job.aprobada, resultado, cambio: job.cambio }; }
-  else { job.previa = undefined; await withdraw(job); }
+  else job.previa = undefined;
   job.cambios++; job.version++; job.cambio = texto; job.resultado = undefined;
+  job.status = 'en_cola';
+  if (!conservar) await withdraw(job);
   enqueue(job);
   json(res, 202, { id: job.id });
 }
@@ -719,7 +813,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=u
 
 async function sendFile(req, res, file, headers = {}) {
   let st; try { st = await stat(file); } catch { st = null; }
-  if (!st || !st.isFile()) return json(res, 404, { error: 'No encontré ese archivo.' });
+  if (!st || !st.isFile()) return json(res, 404, { error: 'No encontramos ese archivo.' });
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Last-Modified': st.mtime.toUTCString(), ...headers };
   const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
@@ -739,28 +833,51 @@ async function sendFile(req, res, file, headers = {}) {
 // Solo salidas aprobadas. La foto original del vendedor (foto.jpg) es archivo de trabajo: ningún cliente la pide y no se sirve.
 const JOB_FILES = Object.fromEntries(OUTPUTS.map((f) => [f, f]));
 
+// Eventos que la página puede mandar al registro de uso, con un tope por minuto para que nadie lo llene de basura.
+const EVENTOS = new Set(['visita', 'foto_elegida', 'envio', 'descarga', 'compartir', 'copia', 'cambio', 'escuchar_ejemplo', 'tus_videos']);
+const MAX_EVENTOS_MIN = +(process.env.PEV_MAX_EVENTOS_MIN || 240);
+let ventanaEventos = 0, eventosEnVentana = 0;
+const eventosPorIp = tope(+(process.env.PEV_MAX_EVENTOS_IP_MIN || 30), 60000);
+function eventoPermitido(req) {
+  if (!eventosPorIp(ipDe(req))) return false;
+  const v = Math.floor(Date.now() / 60000);
+  if (v !== ventanaEventos) { ventanaEventos = v; eventosEnVentana = 0; }
+  return registroActivo() && ++eventosEnVentana <= MAX_EVENTOS_MIN;
+}
+
 async function route(req, res) {
-  const url = new URL(req.url, 'http://x');
-  const p = decodeURIComponent(url.pathname);
+  let url, p;
+  try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Esa dirección no es válida.'); }
   const isApi = p.startsWith('/api/') || p.startsWith('/files/');
   if (req.method === 'OPTIONS' && isApi) { res.writeHead(204, CORS); return res.end(); }
 
   if (p === '/api/health' && req.method === 'GET') {
     return json(res, 200, { ok: true, simulado: FAKE, requiere_codigo: !!ACCESS_CODE, servicios: SERVICIOS, en_cola: queue.length, trabajando: running,
       vencidos_vivos: vencidosVivos, subiendo, errores_guardado: guardar.errores,
-      cuota: { fecha: cuota.fecha(), usados: cuota.usados(), max: MAX_PER_DAY, duracion: 'disco local (DATA_DIR): sobrevive a un reinicio del proceso; sin volumen persistente vuelve a cero en cada despliegue' } });
+      cuota: { fecha: cuota.fecha(), usados: cuota.usados(), max: MAX_PER_DAY, duracion: 'disco de DATA_DIR: sobrevive a reinicios y, con volumen persistente, también a los despliegues' } });
   }
   if (p === '/api/acceso' && req.method === 'POST') {
-    const body = await readBody(req, 4096);
+    const body = await readBody(req, 4096, 'Ese código es demasiado largo. Revísalo e inténtalo otra vez.');
     let j = {}; try { j = JSON.parse(body.toString('utf8')); } catch { /* vacío */ }
-    if (!checkCode(req.headers['x-access-code'] || j.codigo)) throw new HttpError(401, 'Ese código de acceso no es correcto. Revísalo e inténtalo otra vez.');
+    if (!j || typeof j !== 'object') j = {};
+    exigirCodigo(req, req.headers['x-access-code'] || j.codigo);
     return json(res, 200, { ok: true });
+  }
+  if (p === '/api/evento' && req.method === 'POST') {
+    // Señales anónimas de uso (visita, descarga, copia…). Sin IP ni datos personales; si no hay registro configurado, no hace nada.
+    const body = await readBody(req, 2048, 'Eso es demasiado largo.');
+    let j = {}; try { j = JSON.parse(body.toString('utf8')); } catch { /* vacío */ }
+    if (!j || typeof j !== 'object' || !EVENTOS.has(j.tipo) || !eventoPermitido(req)) return vacio(res);
+    const ua = String(req.headers['user-agent'] || '');
+    let origen = ''; try { origen = j.origen ? new URL(String(j.origen)).hostname : ''; } catch { /* sin origen */ }
+    registrarEvento({ tipo: j.tipo, jobId: isId(String(j.job || '')) ? j.job : undefined, visita: /^[a-z0-9]{8,40}$/.test(String(j.visita || '')) ? j.visita : undefined, dispositivo: /Mobi|Android|iPhone/i.test(ua) ? 'movil' : ua ? 'escritorio' : 'otro', origen }).catch(() => {});
+    return vacio(res);
   }
   if (p === '/api/jobs' && req.method === 'POST') return createJob(req, res);
   let m = /^\/api\/jobs\/([^/]+)(\/cambio)?$/.exec(p);
   if (m) {
     const job = isId(m[1]) ? await loadJob(m[1]) : null;
-    if (!job) throw new HttpError(404, 'No encontré ese video. Puede que ya se haya borrado (los guardamos un día).');
+    if (!job) throw new HttpError(404, 'No encontramos ese video. Puede que ya se haya borrado (los guardamos un día).');
     if (!m[2] && req.method === 'GET') return json(res, 200, jobView(job));
     if (m[2] && req.method === 'POST') return changeJob(req, res, job);
     throw new HttpError(405, 'Eso no se puede hacer aquí.');
@@ -775,23 +892,29 @@ async function route(req, res) {
     const job = isId(m[1]) && VISTA_RE.test(m[2]) ? await loadJob(m[1]) : null;
     const tipo = job?.vista && job.vistas && Object.hasOwn(job.vistas, m[2]) ? job.vistas[m[2]] : null;
     const v = url.searchParams.get('v');
-    if (!tipo || (v !== null && v !== '' && v !== String(job.version)) || (tipo !== 'liga' && ownerState(job, req.headers['x-owner-token']) !== 'dueno')) throw new HttpError(404, 'No encontré ese archivo.');
+    if (!tipo || (v !== null && v !== '' && v !== String(job.version)) || (tipo !== 'liga' && ownerState(job, req.headers['x-owner-token']) !== 'dueno')) throw new HttpError(404, 'No encontramos ese archivo.');
     return sendFile(req, res, path.join(vistaDir(job), m[2]), { ...CORS, 'Cache-Control': tipo === 'liga' ? 'private, max-age=3600' : 'private, no-store' });
   }
   m = /^\/files\/([^/]+)\/([^/]+)$/.exec(p);
   if (m) {
-    const name = JOB_FILES[m[2]];
-    if (!isId(m[1]) || !name) throw new HttpError(404, 'No encontré ese archivo.');
+    const name = Object.hasOwn(JOB_FILES, m[2]) ? JOB_FILES[m[2]] : null; // «constructor», «__proto__»… no son archivos
+    if (!isId(m[1]) || !name) throw new HttpError(404, 'No encontramos ese archivo.');
     // Solo la versión aprobada vigente: ni un video rechazado, ni uno en cola o a medio rehacer, ni una versión que ya se cambió.
     const job = await loadJob(m[1]);
     const v = url.searchParams.get('v');
     // Tras un cambio fallido la aprobada es la versión anterior (job.aprobada), no la del intento (job.version).
-    if (!job || job.status !== 'listo' || job.aprobada == null || (v !== null && v !== '' && v !== String(job.aprobada))) throw new HttpError(404, 'No encontré ese archivo.');
+    if (!job || job.status !== 'listo' || job.aprobada == null || (v !== null && v !== '' && v !== String(job.aprobada))) throw new HttpError(404, 'No encontramos ese archivo.');
     const headers = { ...CORS, 'Cache-Control': 'private, max-age=3600' };
     if (url.searchParams.has('descargar')) headers['Content-Disposition'] = `attachment; filename="${name === 'video.mp4' ? 'mi-anuncio.mp4' : name === 'publicacion.txt' ? 'mi-publicacion.txt' : name}"`;
     return sendFile(req, res, path.join(approvedDir(m[1]), name), headers);
   }
-  if (p.startsWith('/files/')) throw new HttpError(404, 'No encontré ese archivo.');
+  if (p.startsWith('/files/')) throw new HttpError(404, 'No encontramos ese archivo.');
+
+  if (p === '/robots.txt') {
+    const txt = Buffer.from('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /files/\n');
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': txt.length, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(req.method === 'HEAD' ? undefined : txt);
+  }
 
   m = /^\/fonts\/(archivo-latin-(?:400|600|800)-normal\.woff2)$/.exec(p);
   if (m) return sendFile(req, res, path.join(FONT_DIR, m[1]), { 'Cache-Control': 'public, max-age=31536000, immutable' });
@@ -805,7 +928,13 @@ async function route(req, res) {
   return sendFile(req, res, file, { 'Cache-Control': fijo ? 'public, max-age=86400' : 'no-cache' });
 }
 
+// Cabeceras de endurecimiento para todo lo que sale del servidor.
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 const server = http.createServer((req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   route(req, res).catch((e) => {
     if (res.headersSent) return res.destroy();
     // Rechazo sin haber leído todo el cuerpo: se cierra la conexión en vez de seguir recibiendo la subida.

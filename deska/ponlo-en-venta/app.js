@@ -7,7 +7,7 @@
  * `node scripts/check-deska.mjs` falla si no coinciden. Hoy apunta al despliegue
  * de prueba; si cambia el servidor, va solo el nombre del host, sin esquema ni ruta.
  */
-const HOST = 'web-production-20793921.up.railway.app'
+const HOST = 'www.ponloenventa.com'
 const API = `https://${HOST}`
 const HOST_PENDIENTE = HOST.endsWith('.example')
 
@@ -17,21 +17,18 @@ const FOTO_BYTES_MAX = 6 * 1024 * 1024
 const VIDEO_BYTES_MAX = 32 * 1024 * 1024 // límite de deska.files.save
 
 const CHIPS = {
+  // Las mismas ayudas que la web: cada una escribe el arranque del dato y la persona lo termina.
   producto: [
-    ['Precio', 'Precio: $'],
-    ['Estado', 'Estado: '],
-    ['Dónde entrego', 'Entrego en '],
-    ['Para WhatsApp', 'Lo voy a publicar en mis estados de WhatsApp. '],
-    ['Para Marketplace', 'Lo voy a publicar en Marketplace. '],
-    ['Cómo lo quiero', 'Quiero que el video se vea '],
+    ['Precio', 'Precio: '],
+    ['Horario', 'Horario: '],
+    ['Entrega o envíos', 'Entrega o envíos: '],
+    ['Zona o ciudad', 'Zona: '],
   ],
   servicio: [
-    ['Qué ofrezco', 'Ofrezco '],
-    ['Costo', 'Costo: $'],
-    ['Dónde atiendo', 'Atiendo en '],
+    ['Precio', 'Precio: '],
     ['Horario', 'Horario: '],
-    ['Para quién', 'Es para '],
-    ['Cómo lo quiero', 'Quiero que el video se vea '],
+    ['Zona o ciudad', 'Zona: '],
+    ['Cita o contacto', 'Citas y contacto: '],
   ],
 }
 
@@ -105,7 +102,7 @@ function explicarFallo(err) {
   if (HOST_PENDIENTE) return 'Este panel todavía no tiene configurado su servidor (ver deska/README.md).'
   if (err.status) return err.message
   if (!navigator.onLine) return 'No hay internet. Revisa tu conexión y vuelve a intentar.'
-  return 'No pude conectar con el servidor. Vuelve a intentar en un momento.'
+  return 'No pudimos conectar con el servidor. Vuelve a intentar en un momento.'
 }
 
 /* ---------- Foto: elegir, pegar o soltar ---------- */
@@ -182,8 +179,8 @@ function pintarChips() {
   }
   $('zona-foto').hidden = servicio
   $('texto').placeholder = servicio
-    ? 'Ej.: Soy abogada familiar en Guadalajara. Primera consulta sin costo. Atiendo de lunes a viernes.'
-    : 'Ej.: Vendo 2 raquetas de tenis usadas, en buen estado, $3,500 las dos. Entrego en Zapopan.'
+    ? 'Ej.: Clases de guitarra para principiantes, niños y adultos. 200 pesos la hora.'
+    : 'Ej.: Velas de soya hechas a mano, con aroma a canela. 220 pesos cada una.'
 }
 
 let relojBorrador = 0
@@ -196,7 +193,7 @@ function guardarBorrador() {
 async function enviar() {
   const texto = $('texto').value.trim()
   const servicio = $('es-servicio').checked
-  if (!texto) return decir('form-error', 'Cuéntame qué vendes: qué es, en qué estado está y cuánto pides.')
+  if (!texto) return decir('form-error', 'Cuéntanos qué vendes: qué es y qué lo hace especial.')
   if (!servicio && !estado.foto) return decir('form-error', 'Falta la foto. Si es un servicio, marca «Es un servicio».')
   decir('form-error', '')
   $('enviar').disabled = true
@@ -217,7 +214,7 @@ async function enviar() {
     decir('form-error', explicarFallo(err))
   } finally {
     $('enviar').disabled = false
-    $('enviar').textContent = 'Hacer mi anuncio'
+    $('enviar').textContent = 'Hacer mi video'
   }
 }
 
@@ -231,10 +228,10 @@ function seguir(id, token = estado.jobId === id ? estado.token : null) {
   soltarVideo()
   guardarEstado('trabajo', estado.token ? { id, token: estado.token } : { id })
   $('pasos').replaceChildren()
-  $('progreso-titulo').textContent = 'Trabajando en tu anuncio…'
+  $('progreso-titulo').textContent = 'Ya estamos haciendo tu video'
   decir('progreso-nota', '')
   ver('progreso')
-  titulo('Trabajando en tu anuncio')
+  titulo('Haciendo tu video')
   consultar()
 }
 
@@ -293,9 +290,9 @@ async function consultar() {
     estado.fallos = 0
   } catch (err) {
     if (estado.jobId !== id) return
-    if (err.status === 404) return problema({ titulo: 'Ya no encuentro ese trabajo', texto: 'El servidor ya no lo tiene. Vuelve a enviar tu encargo.' })
+    if (err.status === 404) return problema({ titulo: 'Ya no encontramos ese video', texto: 'Los guardamos un día. Vuelve a enviar tu encargo.' })
     estado.fallos += 1
-    if (estado.fallos >= 3) decir('progreso-nota', `${explicarFallo(err)} Sigo intentando…`)
+    if (estado.fallos >= 3) decir('progreso-nota', `${explicarFallo(err)} Seguimos intentando…`)
     return programar()
   }
   if (estado.jobId !== id || !job) return
@@ -303,15 +300,15 @@ async function consultar() {
   if (job.status === 'listo' && job.resultado) return resultado(job)
   if (job.status === 'no_entregable') {
     return problema({
-      titulo: 'No pude entregar un video que cumpla',
-      texto: 'Los revisores no lo dieron por bueno y prefiero decírtelo a darte algo mal hecho.',
+      titulo: 'Esta vez no te entregamos el video',
+      texto: 'No pasó nuestra revisión y preferimos decírtelo a entregarte algo mal hecho.',
       job,
     })
   }
   if (job.status === 'error') {
     return problema({ titulo: 'Algo falló al hacer el video', texto: typeof job.error === 'string' ? job.error : 'Vuelve a intentar en un momento.', job })
   }
-  $('progreso-titulo').textContent = job.status === 'en_cola' ? 'En fila: ya casi empiezan…' : 'Trabajando en tu anuncio…'
+  $('progreso-titulo').textContent = job.status === 'en_cola' ? 'En fila: ya casi empezamos…' : 'Ya estamos haciendo tu video'
   pintarPasos($('pasos'), job.pasos)
   programar()
 }
@@ -394,7 +391,7 @@ function resultado(job) {
   const textos = [
     ['Título', pub.titulo],
     ['Descripción', pub.descripcion],
-    ['Mensaje de WhatsApp', pub.whatsapp],
+    ['Versión corta', pub.whatsapp],
   ].filter(([, t]) => typeof t === 'string' && t.trim())
   $('textos').replaceChildren(...textos.map(([n, t]) => bloqueTexto(n, t)))
 
@@ -440,10 +437,10 @@ function resultado(job) {
 async function guardarVideo() {
   const nota = $('resultado-nota')
   if (!estado.videoBlob) {
-    nota.textContent = 'Preparando el video… toca «Guardar video» otra vez en unos segundos.'
+    nota.textContent = 'Preparando el video… toca «Descargar el video» otra vez en unos segundos.'
     bajarVideo($('video').src)
-      .then(() => (nota.textContent = 'Listo: toca «Guardar video».'))
-      .catch(() => (nota.textContent = 'No pude bajar el video para guardarlo. Revisa tu conexión y vuelve a intentar.'))
+      .then(() => (nota.textContent = 'Listo: toca «Descargar el video».'))
+      .catch(() => (nota.textContent = 'No pudimos bajar el video. Revisa tu conexión y vuelve a intentar.'))
     return
   }
   if (estado.videoBlob.size > VIDEO_BYTES_MAX) {
@@ -454,7 +451,7 @@ async function guardarVideo() {
     const guardado = await deska.files.save(estado.videoBlob, 'anuncio-ponlo-en-venta.mp4')
     nota.textContent = guardado ? 'Video guardado.' : ''
   } catch (err) {
-    if (err.code === 'not_focused') nota.textContent = 'Toca el panel y luego «Guardar video» otra vez.'
+    if (err.code === 'not_focused') nota.textContent = 'Toca el panel y luego «Descargar el video» otra vez.'
     else if (err.code === 'declined') nota.textContent = 'Ya hay una ventana de guardar abierta.'
     else nota.textContent = 'No se pudo guardar el video.'
     console.warn('files.save:', err.code)

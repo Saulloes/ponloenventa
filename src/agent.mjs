@@ -172,7 +172,7 @@ export function neutralAnalysis(analysis, sellerText = '') {
   if (a.photo_quality) a.photo_quality = { ...a.photo_quality, issues: (a.photo_quality.issues || []).map(clean).filter(Boolean), retake_tip: clean(a.photo_quality.retake_tip) };
   return a;
 }
-export const BRAND_TIP = { tip: 'Si quieres que diga la marca o el modelo, escríbemelos', why: 'Solo publico lo que tú me dices: lo que nada más se alcanza a ver en la foto no lo doy por hecho.' };
+export const BRAND_TIP = { tip: 'Si quieres que diga la marca o el modelo, escríbenoslos', why: 'Solo publicamos lo que tú nos dices: lo que nada más se alcanza a ver en la foto no lo damos por hecho.' };
 // Términos vetados que todavía aparecen en lo que ve el comprador. → [{ phrase, field, kind }]
 // kind 'dato' (marca/modelo): al limpiar se quita solo el nombre; 'frase' (material, talla…): se quita la viñeta o el inciso.
 export function checkUnstated(planData, terms = []) {

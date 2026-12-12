@@ -21,7 +21,7 @@ import { animate } from './veo.mjs';
 
 export const AGENTES = {
   oido: 'Oído: convierte el audio del vendedor en texto, tal como lo dijo',
-  analista: 'Analista: mira la foto y separa lo que SE VE de lo que el vendedor DIJO',
+  analista: 'Analista: mira tu foto, lee lo que escribiste y aparta los datos que nos diste de lo que solo se ve',
   director: 'Director: decide el video (orden, encuadres, lugar, textos) y lo explica',
   estudio: 'Fotógrafo de estudio: rehace la foto casera como foto de anuncio, con el mismo artículo en el lugar que eligió el director',
   camarografo: 'Camarógrafo: anima la foto de estudio con un movimiento lento de cámara (el artículo no se mueve)',
@@ -29,14 +29,14 @@ export const AGENTES = {
   hechos: 'Verificador de hechos: rechaza cualquier cifra, cualquier afirmación de estado o calidad y cualquier marca, modelo o especificación que el vendedor no dijo',
   render: 'Render: arma el video (imagen verificada + rótulos) con herramientas deterministas',
   negocio: 'Identidad del negocio: pone el nombre y el logo que dio el vendedor, tal cual',
-  fidelidad: 'Verificador de fidelidad: compara contra la foto ORIGINAL, con medición y con revisión de detalles, que sea el mismo artículo',
+  fidelidad: 'Verificador de fidelidad: compara contra tu foto original, con medición y con revisión de detalles, que sea el mismo artículo',
   // Plantillas con personaje (src/presenter.mjs): `ugc` (con foto) y `presentador` (sin foto).
   guionista: 'Guionista: escribe lo que dice el personaje (unos 8 segundos), solo con lo que el vendedor confirmó y sin hacerse pasar por él',
-  casting: 'Casting: crea la imagen del personaje FICTICIO que presenta el anuncio (no sostiene ni muestra el artículo)',
-  actor: 'Actuación: un modelo de video anima la imagen del personaje diciendo el guion',
+  casting: 'Casting: crea la imagen de la persona que presenta el anuncio; no existe, la hacemos con IA, y no sostiene ni muestra tu artículo',
+  actor: 'Actuación: graba a esa persona diciendo el guion, con un modelo de video',
   escucha: 'Revisor del clip: transcribe lo que de verdad se dijo y mira los cuadros; si una cifra cambió o apareció algo que no debe, el clip no se usa',
 };
-export const MUSIC_TIP = { tip: 'Ponle música al subirlo (Reels, TikTok y los estados de WhatsApp te dejan elegir una canción gratis ahí mismo)',
+export const MUSIC_TIP = { tip: 'Ponle música al subirlo a tus redes (Reels y TikTok te dejan elegir una canción gratis ahí mismo)',
   why: 'Según un estudio exploratorio publicado por Meta, los anuncios con voz y música juntas tienen 2.1 veces más probabilidad de estar entre los que más ganas de comprar provocan.',
   source: 'https://www.facebook.com/business/news/reels-creative-strategies' };
 export const nota = (state, agente, hizo, porque, extra = {}) => { const n = { agente, rol: AGENTES[agente], hizo, porque, ...extra }; state.bitacora.push(n); state.onNote?.(n); };

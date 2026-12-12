@@ -172,7 +172,7 @@ test('un cambio que falla (error, error público o no entregable) conserva la ve
   const { id, token } = await crear(A);
   const v1 = await terminar(A, id);
   const trabajo1 = await enTrabajo(A, id, 'video.mp4');
-  for (const [frase, motivo] of [['simular error', /^Algo falló de nuestro lado\.$/], ['simular rechazo', /número/], ['simular no entregable', /no se veía igual/], ['simular error publico', /No pude hacer el video/]]) {
+  for (const [frase, motivo] of [['simular error', /^Algo falló de nuestro lado\.$/], ['simular rechazo', /número/], ['simular no entregable', /no se veía igual/], ['simular error publico', /No pudimos hacer el video/]]) {
     assert.equal((await cambio(A, id, { texto: frase, token })).status, 202, frase);
     const enProceso = await ver(A, id);
     assert.ok(['en_cola', 'trabajando'].includes(enProceso.status) && enProceso.resultado === undefined);
@@ -266,8 +266,97 @@ test('piezas en `pasos`: llegan saneadas; lo que no está en la lista blanca no 
   assert.ok(!publico.includes('DATO-INTERNO-9917') && !publico.includes('foto.jpg') && !publico.includes('/vista/'));
 });
 
-test('piezas de ejemplo (ugc): guion, cara del personaje, veredictos y un rechazo con comparación solo para el dueño', async () => {
-  const C = await levantar({ PEV_FAKE_DIR: undefined, PEV_FAKE_MS: '1500' });
+test('ejemplo simulado por defecto: imita el camino real (sin comparación lado a lado), con las palabras del vendedor y sin compromisos inventados', async () => {
+  const C = await levantar({ PEV_FAKE_DIR: undefined, PEV_FAKE_MS: '700' });
+  const { id } = await crear(C, 'Vendo velas de soya hechas a mano');
+  const j = await terminar(C, id);
+  assert.equal(j.status, 'listo');
+  const notas = j.pasos.filter((p) => p.tipo === 'nota');
+  assert.ok(!notas.some((p) => p.comparacion), 'la comparación lado a lado solo existe con PEV_UGC_HOLD');
+  const rechazos = notas.filter((p) => p.veredicto === 'rechazado');
+  assert.deepEqual(rechazos.map((p) => p.agente), ['escucha'], 'el rechazo de ejemplo es el del revisor de la grabación descartando una toma');
+  assert.match(notas.find((p) => p.guion).guion, /^Vendo velas de soya hechas a mano.*simulado/i, 'el guion de muestra repite lo que se escribió y dice que es simulado');
+  const todo = JSON.stringify(j);
+  assert.ok(!/env[ií]os|300 pesos|\$300|en las manos|Marketplace/i.test(todo) && !todo.includes('WhatsApp'), 'ni compromisos, ni precio fijo, ni «en las manos», ni destinos');
+  assert.match(j.resultado.publicacion.titulo, /^Vendo velas de soya hechas a mano.*\(ejemplo simulado\)$/);
+  assert.equal(notas.findLast((p) => p.agente === 'fidelidad').titulo, 'Usó tu foto tal cual, sin redibujarla');
+  // Sin foto: el analista solo leyó, no hay «revisor de tu artículo» y el video de muestra es el de un servicio (con persona y voz).
+  const r = await fetch(C.url + '/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODIGO }, body: JSON.stringify({ texto: 'Doy clases de guitarra a domicilio' }) });
+  const s = await terminar(C, (await r.json()).id);
+  assert.equal(s.resultado.plantilla, 'presentador');
+  assert.equal(s.pasos.find((p) => p.tipo === 'nota' && p.agente === 'analista').titulo, 'Leyó lo que escribiste');
+  assert.ok(!s.pasos.some((p) => p.tipo === 'nota' && p.agente === 'fidelidad') && !s.resultado.bitacora.some((b) => b.agente === 'fidelidad'), 'sin foto no hay revisor del artículo');
+  const { size } = await (await import('node:fs/promises')).stat(path.join(ROOT, 'web', 'ejemplos', 'neg-ingles.mp4'));
+  assert.equal((await (await fetch(C.url + s.resultado.video.url)).arrayBuffer()).byteLength, size);
+});
+
+test('la nota temprana del revisor (solo el recorte de la foto) lleva su propio título y va marcada como parcial', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pev-recorte-'));
+  await writeFile(path.join(dir, 'video.mp4'), Buffer.from('video ficticio de prueba'));
+  await writeFile(path.join(dir, 'result.json'), JSON.stringify({
+    entregable: true, sugerencias: [], plan: { listing: { marketplace_title: 'Velas', marketplace_description: 'Velas.', whatsapp_message: 'Velas.' }, decisions: [] }, fact_check: { ok: true, problems: [] }, fidelity: { ok: true }, video: {}, trace: [],
+    bitacora: [
+      { agente: 'analista', rol: 'Analista: mira tu foto', hizo: 'Vi: velas.', porque: 'Para encuadrar.' },
+      { agente: 'fidelidad', rol: 'Verificador de fidelidad: compara contra tu foto original', hizo: 'El artículo cabe entero en la foto (ocupa 40% y no toca los bordes). Todavía no reviso si el contorno del recorte quedó parejo.', porque: 'Los píxeles se copian de la foto.', ok: true },
+      { agente: 'render', rol: 'Render: arma el video', hizo: 'Video de 6.0 s.', porque: 'Determinista.' },
+      { agente: 'fidelidad', rol: 'Verificador de fidelidad: compara contra tu foto original', hizo: 'Medí el artículo del video contra la foto: cambio de 1%.', porque: 'Tolerancia 8%.', ok: true },
+    ],
+  }));
+  const D = await levantar({ PEV_FAKE_DIR: dir, PEV_FAKE_MS: '400' });
+  const j = await terminar(D, (await crear(D)).id);
+  const fid = j.pasos.filter((p) => p.tipo === 'nota' && p.agente === 'fidelidad');
+  assert.deepEqual(fid.map((p) => [p.titulo, p.parcial === true]), [['Revisó el recorte de tu foto', true], ['Comparó el artículo del video con tu foto', false]]);
+  assert.match(j.resultado.bitacora.find((b) => b.agente === 'fidelidad').rol, /antes de hacer el video/);
+});
+
+test('entradas raras no dan 500: URL mal codificada, JSON que no es objeto, nombres de archivo de Object y textos que no son texto', async () => {
+  const cab = { 'content-type': 'application/json', 'x-access-code': CODIGO };
+  for (const u of ['/%zz', '/api/jobs/%E0%A4%A', '/files/%E0%A4%A/video.mp4']) assert.ok([400, 404].includes((await fetch(A.url + u)).status), u);
+  const { id, token } = await crear(A);
+  await terminar(A, id);
+  for (const cuerpo of ['null', '7', '[]', '"hola"']) {
+    assert.equal((await fetch(A.url + '/api/jobs', { method: 'POST', headers: cab, body: cuerpo })).status, 400, `crear con ${cuerpo}`);
+    assert.equal((await fetch(`${A.url}/api/jobs/${id}/cambio`, { method: 'POST', headers: cab, body: cuerpo })).status, 400, `cambio con ${cuerpo}`);
+    assert.equal((await fetch(A.url + '/api/acceso', { method: 'POST', headers: { 'content-type': 'application/json' }, body: cuerpo })).status, 401, `acceso con ${cuerpo}`);
+  }
+  for (const f of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) assert.equal((await archivo(A, id, f)).status, 404, f);
+  for (const texto of [{ a: 1 }, ['Vendo velas de soya'], 12345678, '🕯️🕯️🕯️🕯️🕯️🕯️', '!!!!!!!! ????']) {
+    const r = await fetch(A.url + '/api/jobs', { method: 'POST', headers: cab, body: JSON.stringify({ texto, foto: FOTO }) });
+    assert.equal(r.status, 400, JSON.stringify(texto));
+  }
+  assert.equal((await cambio(A, id, { texto: { a: 1 }, token })).status, 400);
+  assert.equal((await cambio(A, id, { texto: '🙂🙂🙂', token })).status, 400);
+  // Demasiado largo: cada cosa dice lo suyo, no «la foto pesa demasiado».
+  const largo = await cambio(A, id, { texto: 'x'.repeat(70 * 1024), token });
+  assert.equal(largo.status, 413); assert.match((await largo.json()).error, /^El cambio es muy largo/);
+  const codigo = await fetch(A.url + '/api/acceso', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ codigo: 'x'.repeat(5000) }) });
+  assert.equal(codigo.status, 413); assert.match((await codigo.json()).error, /código/);
+  const robots = await fetch(A.url + '/robots.txt');
+  assert.equal(robots.status, 200); assert.match(robots.headers.get('content-type'), /^text\/plain/); assert.match(await robots.text(), /^User-agent: \*/);
+});
+
+test('«Cambiar algo»: varias peticiones a la vez dan un solo 202; sobre un trabajo que terminó en error, ninguno', async () => {
+  // Desde un rechazo (no hay versión aprobada que conservar): ahí había una espera entre revisar el estado y encolar.
+  const { id, token } = await crear(A, 'simular rechazo: vendo velas');
+  assert.equal((await terminar(A, id)).status, 'no_entregable');
+  const rs = await Promise.all([1, 2, 3, 4].map((n) => cambio(A, id, { texto: `ponle el precio más grande ${n}`, token })));
+  assert.deepEqual(rs.map((r) => r.status).sort(), [202, 409, 409, 409]);
+  const j = await terminar(A, id);
+  assert.equal(j.version, 2, 'un solo cambio encolado');
+  // Y desde un video listo.
+  const b = await crear(A); await terminar(A, b.id);
+  const rs2 = await Promise.all([1, 2, 3].map((n) => cambio(A, b.id, { texto: `hazlo más corto ${n}`, token: b.token })));
+  assert.deepEqual(rs2.map((r) => r.status).sort(), [202, 409, 409]);
+  await terminar(A, b.id);
+  // Un trabajo en error no admite cambios: se empieza uno nuevo.
+  const e = await crear(A, 'simular error: vendo velas');
+  assert.equal((await terminar(A, e.id)).status, 'error');
+  const r = await cambio(A, e.id, { texto: 'inténtalo otra vez', token: e.token });
+  assert.equal(r.status, 409); assert.match((await r.json()).error, /Empieza uno nuevo/);
+});
+
+test('piezas de ejemplo con el artículo en manos del personaje (PEV_UGC_HOLD): guion, cara, veredictos y un rechazo con comparación solo para el dueño', async () => {
+  const C = await levantar({ PEV_FAKE_DIR: undefined, PEV_FAKE_MS: '1500', PEV_UGC_HOLD: 'ref' });
   const { id, token } = await crear(C);
   // Mientras el trabajo corre: quién va a trabajar y la imagen ya servida.
   let durante, vista;
@@ -285,7 +374,7 @@ test('piezas de ejemplo (ugc): guion, cara del personaje, veredictos y un rechaz
   assert.equal(j.equipo, undefined, 'el equipo previsto solo va mientras se trabaja');
   const notas = j.pasos.filter((p) => p.tipo === 'nota');
   const guion = notas.find((p) => p.guion), cara = notas.find((p) => p.imagen), rechazo = notas.find((p) => p.veredicto === 'rechazado');
-  assert.match(guion.guion, /^Mira esta vela/);
+  assert.match(guion.guion, /^Vendo velas de soya en \$500/);
   assert.equal(guion.agente, 'guionista');
   assert.match(cara.imagen, new RegExp(`^/files/${id}/vista/personaje-\\d\\.jpg\\?v=1$`));
   assert.ok(notas.some((p) => p.veredicto === 'pasa' && p.revisa === 'Guionista'), 'el revisor de datos dice a quién revisó');
@@ -317,7 +406,7 @@ test('un error que el motor marca como público llega con su mensaje; los demás
   const { id } = await crear(A, 'simular error publico: vendo velas');
   const j = await terminar(A, id);
   assert.equal(j.status, 'error');
-  assert.match(j.error, /^No pude hacer el video con el personaje/);
+  assert.match(j.error, /^No pudimos hacer el video con el personaje/);
 });
 
 test('negocio: nombre saneado (máx. 60) y logo dentro de límites se guardan en el trabajo; el logo nunca se sirve', async () => {

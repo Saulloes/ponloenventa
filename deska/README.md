@@ -29,7 +29,7 @@ node scripts/check-deska.mjs
 
 ## El dato que hay que cambiar tras el despliegue
 
-El panel del producto solo puede hablar con el host declarado. Hoy apunta al despliegue de prueba: `web-production-20793921.up.railway.app`.
+El panel del producto solo puede hablar con el host declarado. Apunta a producción: `www.ponloenventa.com`.
 Cuando el servidor esté desplegado, se cambia **el mismo host en dos líneas**:
 
 - `deska/ponlo-en-venta/panel.json` → `"network": ["TU-HOST"]`
@@ -51,10 +51,10 @@ El servidor debe cumplir lo que exige el sandbox de Deska:
 Mismo flujo que la web, compacto:
 
 1. Foto de lo que vendes (elegir, pegar o soltar) o «Es un servicio».
-2. El encargo en texto, con ayudas para no olvidar precio, estado y entrega.
+2. El encargo en texto, con las mismas ayudas que la web (precio, horario, entrega o envíos, zona).
 3. Progreso con las notas de los agentes mientras trabajan.
-4. Resultado: el video (se reproduce desde el servidor), título, descripción y mensaje de WhatsApp con «Copiar»,
-   «Guardar video» (Deska abre su ventana de guardar), sugerencias, las decisiones del agente y «Cambiar algo».
+4. Resultado: el video (se reproduce desde el servidor), título, descripción y versión corta con «Copiar»,
+   «Descargar el video» (Deska abre su ventana de guardar), sugerencias, las decisiones del agente y «Cambiar algo».
 
 Permisos que pide: `clipboard-write` (los botones «Copiar») y el host del servidor. El código de acceso opcional y el
 trabajo en curso se guardan con `deska.storage`, así que el panel retoma donde iba si Deska lo recarga.

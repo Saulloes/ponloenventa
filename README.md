@@ -9,7 +9,7 @@ Para dueños de negocios chicos y emprendedores (velas, café, cerámica, repost
 Un video vertical de unos 10 segundos (1080×1920) y el texto para publicarlo:
 
 - Un **personaje ficticio** habla a cámara, con voz en español de México, y presenta el producto. El video lleva la etiqueta «Personaje creado con IA». El personaje presenta; no se hace pasar por el vendedor.
-- La **foto real** del artículo aparece en una tarjeta y en el cierre, tal cual: ningún modelo la redibuja.
+- La **foto real** del artículo aparece tal cual (en tarjeta, en una franja o entrando cuando se nombra, según la variante): ningún modelo la redibuja.
 - Subtítulos con el guion ya revisado, y el **nombre y logo del negocio** (opcionales; se recuerdan en el teléfono). El precio también es opcional.
 - **Sin foto** (servicios) funciona: plantilla `presentador`.
 - Si el camino con personaje falla, se entrega la plantilla anterior (`producto`, hecha solo con la foto) como respaldo.
@@ -53,7 +53,7 @@ flowchart LR
 | Casting | Crea la imagen del personaje con un molde fijo (encuadre, luz, pose) y la revisa: una persona adulta, manos vacías, sin texto | `src/presenter.mjs` → `casting` |
 | Actor | Veo 3.1 Lite anima esa imagen con voz (8 s) | `src/presenter.mjs` → `acting`; `src/veo.mjs` |
 | Revisor de la grabación | Transcribe lo que dijo el personaje y lo compara con el guion; mira 3 cuadros. Si una cifra cambió, la toma se descarta | `src/presenter.mjs` → `reviewClip` |
-| Editor | Arma el video: clip, foto real en tarjeta, subtítulos, nombre y logo, cierre | `src/ugc-render.mjs` |
+| Editor | Arma el video en una de 3 variantes de montaje (`tarjeta`, `dividida`, `momento`): clip, foto real, subtítulos, nombre y logo, cierre | `src/ugc-render.mjs` |
 | Revisor de tu artículo | Confirma que el artículo en pantalla es la foto del vendedor sin modificar y repite la revisión de cifras sobre lo que se dibuja | `src/presenter.mjs`, `src/fidelity.mjs` |
 
 Director y guionista trabajan al mismo tiempo; el clip con voz, que es lo que más cuesta, espera a que todo el texto esté revisado.
@@ -174,3 +174,12 @@ El vendedor y el precio del caso son ficticios.
 
 ## Dentro de Deska
 Dos community panels en `deska/` (el producto y sus acciones para otros agentes). Instalación y pruebas: `deska/README.md`. Validación local: `node scripts/check-deska.mjs`.
+
+## Datos, registro de uso y seguridad
+
+- **Videos y fotos**: viven en el disco del servidor (`DATA_DIR`, volumen persistente en producción) y se borran al día. Cada video tiene una llave de dueño que solo conoce el navegador que lo pidió; «Tus videos» la guarda en ese navegador.
+- **Registro de uso (opcional)**: con `SUPABASE_URL` y `SUPABASE_KEY`, `server/registro.mjs` anota en Supabase el encargo escrito, el guion, el texto de la publicación, tiempos, costo estimado y errores. No guarda fotos, logos, videos ni IP. La llave es la publicable y las tablas solo permiten insertar (no leer, cambiar ni borrar). La página lo avisa antes de enviar.
+- **Señales anónimas** (`POST /api/evento`): visita, descarga, copia, compartir. Sin texto ni datos personales, con tope por minuto.
+- **Topes**: código de acceso con límite de intentos, tope diario de videos, una subida a la vez por cupo, cinco cambios por video.
+- **Variantes de montaje**: se eligen de forma estable por negocio y foto; `PEV_UGC_VARIANT` fuerza una.
+

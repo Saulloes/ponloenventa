@@ -13,7 +13,7 @@
   <main id="app">
     <header class="cabecera">
       <h1>Ponlo en venta</h1>
-      <p class="sub">Cuéntame qué vendes y te entrego el video y el texto para publicar.</p>
+      <p class="sub">Cuéntanos qué vendes y te entregamos el video y el texto para publicar.</p>
     </header>
 
     <p class="aviso" id="aviso-host" hidden></p>
@@ -35,7 +35,7 @@
       <label class="casilla"><input type="checkbox" id="es-servicio"> Es un servicio (no hay foto)</label>
 
       <label class="etiqueta" for="texto">Tu encargo</label>
-      <textarea id="texto" rows="5" maxlength="2000" placeholder="Ej.: Vendo 2 raquetas de tenis usadas, en buen estado, $3,500 las dos. Entrego en Zapopan."></textarea>
+      <textarea id="texto" rows="5" maxlength="2000" placeholder="Ej.: Velas de soya hechas a mano, con aroma a canela. 220 pesos cada una."></textarea>
       <div class="chips" id="chips" aria-label="Ayudas para escribir"></div>
 
       <details class="extra">
@@ -45,13 +45,13 @@
       </details>
 
       <p class="error" id="form-error" role="alert" hidden></p>
-      <button type="button" class="boton primario ancho" id="enviar">Hacer mi anuncio</button>
+      <button type="button" class="boton primario ancho" id="enviar">Hacer mi video</button>
     </section>
 
     <!-- 2. Progreso -->
     <section id="vista-progreso" hidden>
-      <h2 id="progreso-titulo">Trabajando en tu anuncio…</h2>
-      <p class="pista">Tarda unos minutos. Puedes dejar este panel abierto y volver después.</p>
+      <h2 id="progreso-titulo">Ya estamos haciendo tu video</h2>
+      <p class="pista">Tarda unos 3 minutos. Puedes dejar este panel abierto y volver después.</p>
       <ol class="pasos" id="pasos" aria-live="polite"></ol>
       <p class="pista" id="progreso-nota" hidden></p>
       <button type="button" class="boton-texto" id="cancelar">Empezar de nuevo</button>
@@ -61,14 +61,14 @@
     <section id="vista-resultado" hidden>
       <video id="video" controls playsinline preload="metadata"></video>
       <div class="fila">
-        <button type="button" class="boton primario" id="guardar">Guardar video</button>
+        <button type="button" class="boton primario" id="guardar">Descargar el video</button>
         <button type="button" class="boton" id="cambiar">Cambiar algo</button>
         <button type="button" class="boton-texto" id="otro">Hacer otro</button>
       </div>
       <p class="pista" id="resultado-nota" role="status" aria-live="polite"></p>
 
       <div id="caja-cambio" class="tarjeta" hidden>
-        <label class="etiqueta" for="cambio-texto">¿Qué quieres cambiar?</label>
+        <label class="etiqueta" for="cambio-texto">¿Qué le cambiamos?</label>
         <textarea id="cambio-texto" rows="3" maxlength="1000" placeholder="Ej.: Que el precio salga más grande y el fondo sea más claro."></textarea>
         <div class="fila">
           <button type="button" class="boton primario" id="cambio-enviar">Rehacer el video</button>
@@ -80,22 +80,22 @@
       <div id="textos"></div>
 
       <div id="bloque-sugerencias" hidden>
-        <h2>Para vender mejor</h2>
+        <h2>Para que se venda mejor</h2>
         <ul class="lista" id="sugerencias"></ul>
       </div>
       <div id="bloque-decisiones" hidden>
-        <h2>Por qué lo hice así</h2>
+        <h2>Decisiones que tomamos por ti</h2>
         <ul class="lista" id="decisiones"></ul>
       </div>
       <details class="extra" id="bloque-bitacora" hidden>
-        <summary>Cómo trabajaron los agentes</summary>
+        <summary>Cómo lo hizo tu equipo</summary>
         <ol class="pasos" id="bitacora"></ol>
       </details>
     </section>
 
     <!-- 4. No se pudo -->
     <section id="vista-problema" hidden>
-      <h2 id="problema-titulo">No se pudo entregar el video</h2>
+      <h2 id="problema-titulo">Esta vez no te entregamos el video</h2>
       <p id="problema-texto"></p>
       <ul class="lista" id="problema-lista"></ul>
       <button type="button" class="boton primario" id="reintentar">Volver a intentar</button>

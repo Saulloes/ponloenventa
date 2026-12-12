@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ponlo en venta — anuncios en video para tu negocio, en minutos</title>
-  <meta name="description" content="Sube una foto de lo que vendes, cuéntanos de tu negocio y recibe un anuncio en video con voz, listo para Facebook, Instagram y WhatsApp.">
+  <meta name="description" content="Sube una foto de lo que vendes, cuéntanos de tu negocio y recibe un anuncio en video con voz, listo para Facebook, Instagram o donde vendas.">
   <meta name="theme-color" content="#FFFFFF">
   <link rel="canonical" href="https://www.ponloenventa.com/">
   <meta property="og:type" content="website">
@@ -12,7 +12,7 @@
   <meta property="og:locale" content="es_MX">
   <meta property="og:url" content="https://www.ponloenventa.com/">
   <meta property="og:title" content="Tu negocio ya tiene quien le haga los anuncios.">
-  <meta property="og:description" content="Sube una foto de lo que vendes, cuéntanos de tu negocio y recibe un anuncio en video con voz, listo para Facebook, Instagram y WhatsApp.">
+  <meta property="og:description" content="Sube una foto de lo que vendes, cuéntanos de tu negocio y recibe un anuncio en video con voz, listo para Facebook, Instagram o donde vendas.">
   <meta property="og:image" content="https://www.ponloenventa.com/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -40,7 +40,10 @@
       <a href="#como">Cómo funciona</a>
       <label class="btn-chico lleno" for="in-foto" role="button" tabindex="0">Hacer mi video</label>
     </nav>
-    <button type="button" id="btn-nuevo" class="btn-chico" hidden>Empezar otro</button>
+    <div class="barra-acciones">
+      <button type="button" id="btn-videos" class="btn-chico" hidden>Tus videos</button>
+      <button type="button" id="btn-nuevo" class="btn-chico" hidden>Empezar otro</button>
+    </div>
   </header>
 
   <main id="hilo" tabindex="-1">
@@ -49,7 +52,7 @@
     <section id="v-codigo" class="momento" hidden aria-labelledby="t-codigo">
       <div class="burbuja ella">
         <h1 id="t-codigo">Hola. Escribe tu código para entrar.</h1>
-        <p>Es la palabra que venía con tu invitación.</p>
+        <p>Venía con tu invitación.</p>
       </div>
       <form id="f-codigo" class="panel" novalidate>
         <label for="in-codigo">Código de acceso</label>
@@ -58,7 +61,7 @@
         <button class="btn primario grande" type="submit">Entrar</button>
       </form>
       <div class="muestra">
-        <p>Con una foto de tu celular hacemos el anuncio en video de tu negocio.</p>
+        <p>Con una foto hacemos el anuncio en video de tu negocio.</p>
         <div class="muestra-fila" aria-hidden="true">
           <img src="/ejemplos/neg-vela.jpg" alt="" width="360" height="640" loading="lazy">
           <img src="/ejemplos/neg-estetica.jpg" alt="" width="360" height="640" loading="lazy">
@@ -72,7 +75,7 @@
       <div class="hero-texto">
         <p class="ceja">Anuncios en video para tu negocio</p>
         <h1 id="t-foto">Tu negocio ya tiene quien le haga <em>los anuncios</em>.</h1>
-        <p class="bajada">Sube una foto de lo que vendes y cuéntanos de tu negocio. En unos 3 minutos tienes un video con voz, listo para Facebook, Instagram y WhatsApp.</p>
+        <p class="bajada">Sube una foto y cuéntanos qué vendes. En unos 3 minutos tienes un video de unos 10 segundos para tus redes: un personaje creado con IA presenta tu producto con tu foto real.</p>
         <div class="hero-accion panel-foto">
           <label class="btn primario grande" for="in-foto">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
@@ -81,34 +84,48 @@
           <input id="in-foto" class="oculto-accesible" type="file" accept="image/*">
           <p class="pista">Con buena luz y que se vea completo.</p>
           <p class="aviso" id="e-foto" role="alert" hidden></p>
+          <button type="button" id="btn-seguir-foto" class="enlace" hidden>Seguir con lo que ya elegiste</button>
           <button type="button" id="btn-sin-foto" class="enlace" hidden>¿Vendes un servicio? También, sin foto.</button>
+          <button type="button" id="btn-ver-videos" class="enlace" hidden>Ver tus videos</button>
         </div>
       </div>
-      <div class="abanico" role="group" aria-label="Videos de ejemplo de negocios chicos, hechos con una foto o sin foto">
+      <div class="abanico" id="ejemplos" role="group" aria-label="Videos de ejemplo de negocios chicos, hechos con una foto o sin foto">
         <div class="tarjeta">
           <video muted loop playsinline preload="none" poster="/ejemplos/neg-cafe.jpg" src="/ejemplos/neg-cafe.mp4" aria-label="Video de ejemplo: café de un tostador pequeño"></video>
+          <button type="button" class="bocina" aria-pressed="false" aria-label="Escuchar este anuncio"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/><path class="onda" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="tache" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m16.5 9.5 5 5m0-5-5 5"/></svg></button>
           <figure><img src="/ejemplos/neg-cafe-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
           <video muted loop playsinline preload="none" poster="/ejemplos/neg-ceramica.jpg" src="/ejemplos/neg-ceramica.mp4" aria-label="Video de ejemplo: tazas de cerámica hechas a mano"></video>
+          <button type="button" class="bocina" aria-pressed="false" aria-label="Escuchar este anuncio"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/><path class="onda" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="tache" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m16.5 9.5 5 5m0-5-5 5"/></svg></button>
           <figure><img src="/ejemplos/neg-ceramica-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
           <video muted loop playsinline preload="none" poster="/ejemplos/neg-vela.jpg" src="/ejemplos/neg-vela.mp4" aria-label="Video de ejemplo: velas artesanales"></video>
+          <button type="button" class="bocina" aria-pressed="false" aria-label="Escuchar este anuncio"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/><path class="onda" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="tache" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m16.5 9.5 5 5m0-5-5 5"/></svg></button>
           <figure><img src="/ejemplos/neg-vela-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
         <div class="tarjeta">
           <video muted loop playsinline preload="none" poster="/ejemplos/neg-ingles.jpg" src="/ejemplos/neg-ingles.mp4" aria-label="Video de ejemplo: clases de inglés"></video>
+          <button type="button" class="bocina" aria-pressed="false" aria-label="Escuchar este anuncio"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/><path class="onda" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="tache" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m16.5 9.5 5 5m0-5-5 5"/></svg></button>
         </div>
         <div class="tarjeta">
           <video muted loop playsinline preload="none" poster="/ejemplos/neg-pan.jpg" src="/ejemplos/neg-pan.mp4" aria-label="Video de ejemplo: conchas artesanales"></video>
+          <button type="button" class="bocina" aria-pressed="false" aria-label="Escuchar este anuncio"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/><path class="onda" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="tache" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m16.5 9.5 5 5m0-5-5 5"/></svg></button>
           <figure><img src="/ejemplos/neg-pan-foto.jpg" alt="" width="40" height="40" loading="lazy"><figcaption>La foto<br>original</figcaption></figure>
         </div>
       </div>
+      <section class="franja tus-videos" id="tus-videos" aria-labelledby="t-videos" hidden>
+        <div class="franja-titulo">
+          <h2 id="t-videos">Tus videos</h2>
+          <p class="pista">Los guardamos un día. Descarga los que quieras conservar.</p>
+        </div>
+        <ul id="lista-videos" class="lista-videos"></ul>
+      </section>
       <section class="franja" id="ejemplo" aria-labelledby="t-ejemplo">
         <div class="franja-titulo">
           <p class="ceja">Antes y después</p>
-          <h2 id="t-ejemplo">Una foto de celular y cuatro renglones. Eso es todo lo que nos dieron.</h2>
+          <h2 id="t-ejemplo">Una foto de celular y cuatro renglones.</h2>
         </div>
         <div class="antes-despues">
           <figure class="antes">
@@ -116,43 +133,33 @@
             <figcaption>La foto que nos mandaron</figcaption>
           </figure>
           <div class="encargo">
-            <p class="encargo-quien">Lo que nos contaron del negocio</p>
+            <p class="encargo-quien">Lo que nos contaron</p>
             <blockquote>«Vendo velas navideñas decorativas, hechas a mano. Son ideales para decorar y regalar. Tenemos entrega a domicilio. Los pedidos son por WhatsApp, con anticipación.»</blockquote>
-            <p class="encargo-nota">Espíritu Creative Art es un negocio real de Guadalajara que nos prestó su foto y su logo. Ella no publica precios, así que el video tampoco dice uno. La persona del video es un personaje creado con IA.</p>
+            <p class="encargo-nota">Espíritu Creative Art, negocio real de Guadalajara. No publica precios, así que el video tampoco dice uno.</p>
           </div>
           <figure class="despues">
             <div class="tarjeta"><video id="video-despues" muted loop playsinline preload="none" poster="/ejemplos/neg-vela.jpg" src="/ejemplos/neg-vela.mp4" aria-label="Video terminado de las velas"></video></div>
             <figcaption>El video que entregamos</figcaption>
-            <button type="button" class="btn-chico escuchar" id="btn-escuchar" aria-pressed="false" aria-controls="video-despues">Escuchar anuncio</button>
+            <button type="button" class="btn-chico escuchar" id="btn-escuchar" aria-pressed="false" aria-controls="video-despues">Escuchar</button>
           </figure>
         </div>
-        <p class="nota-ejemplos">Los demás ejemplos de esta página son negocios de prueba inventados por nosotros: su foto y su logo se generaron con IA, y sus videos salieron de esta misma herramienta.</p>
+        <p class="nota-ejemplos">Los demás ejemplos son negocios de prueba: inventamos su foto y su logo con IA. Los videos salieron de esta herramienta.</p>
       </section>
 
       <section class="franja gris" id="como" aria-labelledby="t-como">
         <div class="franja-titulo">
           <p class="ceja">Cómo funciona</p>
-          <h2 id="t-como">Tres pasos. El trabajo lo hacemos nosotros.</h2>
+          <h2 id="t-como">Tres pasos.</h2>
         </div>
         <ol class="pasos-como">
-          <li><b>1</b><strong>Toma la foto</strong><span>Con tu celular, tal como salga. Solo que se vea completo lo que vendes.</span></li>
-          <li><b>2</b><strong>Cuéntanos qué es</strong><span>Escríbelo como se lo dirías a un cliente. El precio es opcional. No hay formularios ni preguntas.</span></li>
-          <li><b>3</b><strong>Recibe tu video</strong><span>En unos 3 minutos: video vertical con lo que nos contaste, texto para Marketplace y mensaje para WhatsApp.</span></li>
+          <li><b>1</b><strong>Toma la foto</strong><span>Con tu celular. Que se vea completo lo que vendes.</span></li>
+          <li><b>2</b><strong>Cuéntanos qué es</strong><span>Qué es y qué lo hace especial.</span></li>
+          <li><b>3</b><strong>Recibe tu video</strong><span>En unos 3 minutos, con el texto para publicarlo en Facebook, Instagram o donde vendas.</span></li>
         </ol>
       </section>
 
-      <div class="franja-titulo solo">
-        <p class="ceja">Lo que cuidamos</p>
-        <h2>Un anuncio bonito no sirve si no es verdad.</h2>
-      </div>
-      <ol class="promesas" aria-label="Lo que cuidamos">
-        <li><b>01</b><strong>Es tu artículo, no uno parecido</strong><span>Le ponemos mejor luz y fondo, y comprobamos contra tu foto que siga siendo el mismo.</span></li>
-        <li><b>02</b><strong>Solo lo que tú dijiste</strong><span>Precio, estado, envíos: lo que no nos dijiste no sale en el anuncio.</span></li>
-        <li><b>03</b><strong>Tú tienes la última palabra</strong><span>Ves el video antes de publicarlo. Si algo no te gusta, nos dices y lo rehacemos.</span></li>
-      </ol>
       <div class="cierre">
         <h2>¿Qué vas a vender hoy?</h2>
-        <p>Solo necesitas una foto y contarnos qué vendes. El precio es opcional.</p>
         <label class="btn grande amarillo" for="in-foto" role="button" tabindex="0">Hacer mi video</label>
       </div>
     </section>
@@ -168,38 +175,38 @@
     <section id="v-texto" class="momento" hidden aria-labelledby="t-texto">
       <div class="burbuja ella">
         <h1 id="t-texto">Cuéntanos qué vendes</h1>
-        <p id="p-texto">¿Qué es, cómo está y cuánto cuesta? Escríbelo como se lo dirías a un cliente. El precio es opcional.</p>
+        <p id="p-texto">Qué es y qué lo hace especial.</p>
       </div>
       <form id="f-texto" class="panel" novalidate>
-        <label for="in-texto" id="l-texto">Lo que quieres que diga tu anuncio</label>
-        <textarea id="in-texto" rows="5" maxlength="2000" aria-describedby="pista-mic e-texto" placeholder="Vendo esta vela, la hice yo, huele a canela, cuesta 380…"></textarea>
-        <p class="pista mic" id="pista-mic">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6-3.5a1 1 0 1 1 2 0 8 8 0 0 1-7 7.9V22h-2v-2.6a8 8 0 0 1-7-7.9 1 1 0 1 1 2 0 6 6 0 0 0 12 0z"/></svg>
-          <span>¿No quieres escribir? Toca el <strong>micrófono del teclado de tu teléfono</strong> y díctalo.</span>
-        </p>
+        <label for="in-texto" id="l-texto" class="oculto-accesible">Describe lo que vendes</label>
+        <textarea id="in-texto" rows="5" maxlength="1500" aria-describedby="e-texto c-texto"></textarea>
+        <p class="aviso" id="e-texto" role="alert" hidden></p>
+        <p class="pista contador" id="c-texto" role="status" hidden></p>
         <fieldset class="negocio" id="bloque-negocio">
           <legend>Tu negocio <span>(opcional)</span></legend>
-          <p class="negocio-pista" id="pista-negocio">Para que tu video diga quién vende.</p>
           <label for="in-negocio" id="l-negocio">Nombre de tu negocio</label>
-          <input id="in-negocio" type="text" maxlength="60" autocomplete="organization" enterkeyhint="done" placeholder="Por ejemplo: Velas Luna" aria-describedby="pista-negocio">
+          <input id="in-negocio" type="text" maxlength="60" autocomplete="organization" enterkeyhint="done" placeholder="Por ejemplo: Velas Luna">
           <div class="negocio-logo">
             <img id="mini-logo" alt="Tu logo" width="48" height="48" hidden>
-            <label class="btn-chico" for="in-logo" id="l-logo" role="button" tabindex="0">Subir logo (opcional)</label>
+            <label class="btn-chico" for="in-logo" id="l-logo" role="button" tabindex="0">Subir logo</label>
             <input id="in-logo" class="oculto-accesible" type="file" accept="image/png,image/jpeg,image/webp">
             <button type="button" id="btn-quitar-logo" class="enlace" hidden>Quitar</button>
           </div>
           <p class="aviso suave" id="e-logo" role="status" hidden></p>
-          <p class="negocio-pista" id="negocio-recordado" hidden>Usaremos estos datos en tus próximos videos.</p>
+          <p class="negocio-pista" id="negocio-recordado" hidden>Los usaremos en tus próximos videos.</p>
         </fieldset>
         <div class="chips" role="group" aria-labelledby="l-chips">
-          <p id="l-chips" class="chips-titulo">Si quieres, toca para añadir:</p>
+          <p id="l-chips" class="chips-titulo">Agrega si quieres</p>
           <div id="chips-datos" class="chips-fila"></div>
-          <p class="chips-titulo">¿Cómo quieres que se vea?</p>
-          <div id="chips-estilo" class="chips-fila"></div>
+          <div id="campos-datos" class="campos-datos"></div>
         </div>
-        <p class="aviso" id="e-texto" role="alert" hidden></p>
+        <div class="chips" role="group" aria-labelledby="l-tono">
+          <p id="l-tono" class="chips-titulo">Tono <span>(opcional)</span></p>
+          <div id="chips-tono" class="chips-fila"></div>
+        </div>
         <button class="btn primario grande" type="submit" id="btn-enviar">Hacer mi video</button>
-        <p class="pista centro">No te vamos a hacer más preguntas. Lo que no nos digas, no lo inventamos.</p>
+        <p class="pista centro">Lo que no nos digas, no lo inventamos.</p>
+        <p class="pista centro" id="nota-datos">Guardamos tu texto y el resultado para mejorar el servicio. Tu foto y tu video se borran en un día.</p>
       </form>
     </section>
 
@@ -211,18 +218,18 @@
     <section id="v-trabajando" class="momento" hidden aria-labelledby="t-trabajando">
       <div class="burbuja ella">
         <h1 id="t-trabajando">Ya estamos haciendo tu video</h1>
-        <p id="p-espera">Tarda unos 3 minutos. Deja esta pantalla abierta; aquí te avisamos cuando esté listo.</p>
+        <p id="p-espera">Tarda unos 3 minutos. Deja esta pantalla abierta.</p>
         <div class="barra-avance" role="progressbar" aria-label="Avance del video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="avance"><span id="avance-relleno"></span></div>
         <p class="tiempo" id="tiempo" aria-hidden="true"></p>
       </div>
       <div class="panel filete equipo-panel">
-        <div class="equipo-cabeza">
+        <div class="equipo-cabeza" id="equipo-cabeza">
           <h2 class="mini-titulo">Tu equipo trabajando</h2>
-          <p class="pista" id="equipo-resumen">Somos varios ayudantes de IA. Cada quien hace su parte y nos revisamos entre nosotros.</p>
+          <p class="pista" id="equipo-resumen">Cada quien hace su parte y revisamos el trabajo antes de entregártelo.</p>
           <p class="sello claro" id="sello-simulado" hidden>Modo simulado: piezas de ejemplo</p>
         </div>
         <ul id="equipo" class="equipo" aria-label="Quién trabaja en tu video y cómo va"></ul>
-        <p class="leyenda" aria-hidden="true"><span class="l-esperando">esperando</span><span class="l-trabajando">trabajando</span><span class="l-listo">listo</span><span class="l-rechazo">rechazó algo</span></p>
+        <p class="leyenda" id="leyenda" aria-hidden="true"><span class="l-esperando">esperando</span><span class="l-trabajando">trabajando</span><span class="l-listo">listo</span><span class="l-rechazo">corrigió algo</span></p>
         <p id="paso-actual" class="paso-actual" aria-live="polite"><span class="rueda" aria-hidden="true"></span><span id="paso-actual-txt">En un momento empezamos…</span></p>
         <h3 class="mini-titulo chico" id="t-piezas" hidden>Lo que ya hicimos</h3>
         <ol id="lista-pasos" class="pasos" aria-live="polite" aria-relevant="additions" aria-labelledby="t-piezas"></ol>
@@ -244,7 +251,7 @@
     <section id="v-resultado" class="momento" hidden aria-labelledby="t-resultado">
       <div class="burbuja ella">
         <h1 id="t-resultado">Tu video está listo</h1>
-        <p>Míralo. Si te gusta, mándalo por WhatsApp o descárgalo. Si no, dinos qué le cambiamos.</p>
+        <p>Si algo no te gusta, dinos qué le cambiamos.</p>
       </div>
       <p class="aviso" id="aviso-cambio" role="alert" hidden></p>
 
@@ -255,40 +262,42 @@
 
       <div class="panel decide" id="panel-decide">
         <h2>¿Qué hacemos con él?</h2>
-        <button type="button" class="btn whats grande" id="btn-whats">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 2a8 8 0 1 1-4.2 14.8l-.4-.2-2.6.7.7-2.5-.3-.4A8 8 0 0 1 12 4zm-3.3 4c-.2 0-.5 0-.7.3-.3.3-1 1-1 2.300s1 2.700 1.200 2.900c.1.2 2 3.100 4.900 4.300 2.400 1 2.900.8 3.400.7.500 0 1.700-.7 1.900-1.300.2-.700.2-1.200.2-1.300-.1-.2-.3-.2-.600-.4l-1.900-.9c-.3-.1-.5-.2-.7.1l-.9 1.100c-.1.2-.3.2-.600.1-.3-.2-1.200-.5-2.300-1.400-.8-.8-1.400-1.700-1.600-2-.1-.3 0-.5.2-.6l.4-.5.3-.5c.1-.2 0-.4 0-.5l-.9-2.100c-.2-.5-.4-.5-.6-.5h-.7z"/></svg>
-          Mandar por WhatsApp
+        <button type="button" class="btn primario grande" id="btn-compartir" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 2.6 6.3 8.3l1.4 1.4L11 6.4V16h2V6.4l3.3 3.3 1.4-1.4L12 2.6zM5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6h-2v6H7v-6H5z"/></svg>
+          Compartir mi video
         </button>
-        <button type="button" class="btn secundario grande" id="btn-cambiar">Cambiar algo</button>
-        <p class="aviso suave" id="e-compartir" role="status" hidden></p>
+        <a id="btn-descargar" class="btn primario grande" download="mi-anuncio.mp4">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V3zM5 18h14v2H5v-2z"/></svg>
+          Descargar el video
+        </a>
+        <p class="pista centro" id="nota-guardado">Guardamos tu video un día: descárgalo hoy.</p>
+        <button type="button" class="btn secundario grande" id="btn-copiar" data-copiar="market">Copiar el texto de la publicación</button>
+        <button type="button" class="btn secundario grande" id="btn-cambiar" aria-expanded="false" aria-controls="f-cambio">Cambiar algo</button>
         <form id="f-cambio" hidden novalidate>
           <label for="in-cambio">¿Qué le cambiamos?</label>
-          <textarea id="in-cambio" rows="3" maxlength="600" placeholder="Por ejemplo: que el precio se vea más grande"></textarea>
-          <div class="chips-fila" id="chips-cambio"></div>
+          <textarea id="in-cambio" rows="3" maxlength="600" aria-describedby="e-cambio c-cambio" placeholder="Por ejemplo: que el precio se vea más grande"></textarea>
           <p class="aviso" id="e-cambio" role="alert" hidden></p>
+          <p class="pista contador" id="c-cambio" role="status" hidden></p>
+          <div class="chips-fila" id="chips-cambio"></div>
+          <button type="button" class="btn secundario" id="btn-mismo-texto" hidden>Empezar de nuevo con el mismo texto</button>
           <button class="btn primario grande" type="submit">Rehacer mi video</button>
         </form>
-        <a id="btn-descargar" class="btn secundario" download="mi-anuncio.mp4">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M11 3h2v9.2l3.3-3.3 1.4 1.400L12 16l-5.700-5.700 1.400-1.400 3.300 3.300V3zM5 18h14v2H5v-2z"/></svg>
-          Descargar video
-        </a>
         <div id="gracias" class="gracias" hidden role="status">
-          <h3 id="gracias-titulo">¡Va! Así lo publicas</h3>
+          <h3 id="gracias-titulo">Así lo publicas</h3>
           <ol id="gracias-pasos"></ol>
           <button type="button" class="btn secundario grande" id="btn-otro">Hacer otro video</button>
         </div>
       </div>
 
       <div class="panel">
-        <h2>Texto para Marketplace</h2>
+        <h2>Texto para tu publicación</h2>
         <div class="copiable" id="txt-market"></div>
-        <button type="button" class="btn secundario" data-copiar="market">Copiar texto</button>
       </div>
 
-      <div class="panel">
-        <h2>Mensaje para WhatsApp</h2>
+      <div class="panel" id="panel-corto">
+        <h2>Versión corta</h2>
         <div class="copiable" id="txt-whats"></div>
-        <button type="button" class="btn secundario" data-copiar="whats">Copiar mensaje</button>
+        <button type="button" class="btn secundario" data-copiar="whats">Copiar versión corta</button>
       </div>
 
       <div class="panel rinde" id="panel-tips" hidden>
@@ -298,7 +307,6 @@
 
       <details class="panel bitacora">
         <summary>Cómo lo hizo tu equipo</summary>
-        <p class="pista">Tu video lo hizo un equipo de ayudantes de inteligencia artificial. Cada uno hizo una parte y te la explica:</p>
         <ol id="lista-bitacora" class="bitacora-lista"></ol>
         <div id="bloque-decisiones" hidden>
           <h3>Decisiones que tomaron por ti</h3>
@@ -306,7 +314,7 @@
         </div>
       </details>
 
-      <p class="pista centro">Guardamos tu video un día y nadie más lo ve. Descárgalo para no perderlo.</p>
+      <p class="pista centro">Lo encuentras en «Tus videos» de este teléfono o computadora.</p>
     </section>
 
     <!-- No entregable -->
@@ -327,7 +335,19 @@
   </main>
 
   <div id="tostada" class="tostada" role="status" aria-live="polite" hidden></div>
-  <footer class="pie"><span>La persona y el fondo de los videos se generan con IA; el artículo es el de tu foto.</span><span>Hecho en el Deskathon 2026.</span></footer>
+  <footer class="pie">
+    <div class="pie-marca">
+      <div class="marca"><i aria-hidden="true"></i><span>Ponlo en venta</span></div>
+      <p>Anuncios en video para negocios chicos.</p>
+    </div>
+    <nav class="pie-nav" aria-label="Pie de página">
+      <a class="solo-portada" href="#como">Cómo funciona</a>
+      <a class="solo-portada" href="#ejemplos">Ejemplos</a>
+      <label class="solo-portada" for="in-foto" role="button" tabindex="0">Hacer mi video</label>
+      <a href="https://github.com/Saulloes/ponloenventa" rel="noopener">Repositorio en GitHub</a>
+    </nav>
+    <p class="pie-nota"><span>La persona de los videos es un personaje creado con IA.</span><span>Hecho en el Deskathon 2026.</span></p>
+  </footer>
   <script src="/app.js" defer></script>
 </body>
 </html>

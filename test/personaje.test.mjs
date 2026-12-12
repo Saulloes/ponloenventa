@@ -13,10 +13,11 @@ const { runJob, pickTemplate } = await import('../src/job.mjs');
 const { personaClaims, wantsNoPerson, compareSpoken, sellerAskedFirstPerson, clipPrompt, spokenUnsaid, commitments } = await import('../src/presenter.mjs');
 const { checkFacts } = await import('../src/agent.mjs');
 const { cleanNombre, prepareNegocio } = await import('../src/negocio.mjs');
-const { subtitleGroups } = await import('../src/ugc-render.mjs');
+const { subtitleGroups, renderUgc, pickVariant, variantSeed, VARIANTS } = await import('../src/ugc-render.mjs');
 const { default: sharp } = await import('sharp');
 const { default: ffmpegPath } = await import('ffmpeg-static');
 const exists = (p) => access(p).then(() => true, () => false);
+process.env.PEV_UGC_VARIANT = 'tarjeta'; // el montaje tiene variantes (se eligen por trabajo): aquí se fija una; las demás tienen sus pruebas al final
 process.env.PEV_UGC_HOLD = 'off'; // estas pruebas ejercitan el camino B (tarjeta); el camino A (artículo en manos) tiene las suyas al final
 
 const TEXTO = 'Vendo 3 velas de soya en $500';
@@ -462,4 +463,65 @@ test('negocio: un logo inválido o enorme se ignora con una nota y el video sale
   assert.equal(r3.template, 'presentador'); assert.equal(r3.entregable, true);
   assert.deepEqual(r3.video.marca, { nombre: false, logo: true });
   assert.equal(r3.publicacion.whatsapp, 'Plomero a domicilio, visita $300.', 'sin nombre, la publicación no cambia');
+});
+
+// ---------- Variantes de montaje (que no todos los anuncios con personaje se vean iguales) ----------
+test('variantes: la elección es determinista, cubre todas y no depende del guion (un «Cambiar algo» no cambia de variante)', async () => {
+  assert.deepEqual(VARIANTS, ['tarjeta', 'dividida', 'momento']);
+  const vistas = new Set();
+  for (let i = 0; i < 60; i++) { const v = pickVariant(`negocio ${i}|foto`); assert.equal(pickVariant(`negocio ${i}|foto`), v); assert.ok(VARIANTS.includes(v)); vistas.add(v); }
+  assert.equal(vistas.size, VARIANTS.length, 'todas las variantes salen');
+  const base = { negocio: { nombre: 'Velas  Luna' }, photoPath: foto, title: 'Velas de soya', script: GUION };
+  const s1 = await variantSeed(base);
+  assert.equal(await variantSeed({ ...base, script: 'Otro guion distinto.', title: 'Otro título', negocio: { nombre: ' velas luna ' } }), s1, 'mismo negocio y misma foto: misma semilla aunque cambien guion y título');
+  const copia = path.join(dir, 'foto-copia.jpg');
+  await copyFile(foto, copia);
+  assert.equal(await variantSeed({ ...base, photoPath: copia }), s1, 'la foto cuenta por su contenido, no por su ruta');
+  assert.notEqual(await variantSeed({ ...base, negocio: { nombre: 'Horno Nube' } }), s1);
+  assert.equal(await variantSeed({ title: 'Plomero a domicilio', script: 'a' }), await variantSeed({ title: 'Plomero a  domicilio', script: 'b' }), 'sin negocio ni foto manda el título');
+  assert.ok(await variantSeed({ script: GUION }), 'y sin título, el guion');
+});
+
+test('variantes: cada una se arma con y sin foto, precio y marca; sin precio no hay pastilla, sin marca no hay marca y la marca no va siempre en la esquina', async () => {
+  const largo = path.join(dir, 'clip6.mp4');
+  const r0 = spawnSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x667788:s=360x640:r=24:d=6', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', largo]);
+  assert.equal(r0.status, 0, String(r0.stderr));
+  const logo = await logoDePrueba('logo-var.png');
+  const titulo = 'Velas de soya hechas a mano con aromas de temporada y envoltura de regalo para toda ocasión especial del año';
+  const casos = {
+    completo: { photoPath: foto, price: '$500 las 3 piezas', negocio: { nombre: 'Velas Luna', logoPath: logo }, title: 'Velas de soya' },
+    pelon: { photoPath: foto, price: '', negocio: null, title: 'Velas de soya' },
+    servicio: { photoPath: null, price: '$500', negocio: { nombre: 'Un nombre de negocio larguísimo que no cabe en ningún renglón del video' }, title: titulo },
+  };
+  const esta = (w, f) => exists(path.join(w, f));
+  for (const v of VARIANTS) {
+    for (const [nombre, c] of Object.entries(casos)) { // de uno en uno: un solo FFmpeg a la vez
+      const w = path.join(dir, `var-${v}-${nombre}`), id = `${v}/${nombre}`;
+      const r = await renderUgc({ clipPath: largo, script: GUION, call: 'Manda mensaje', sub: 'Pedidos con anticipación', accent: '#C89B3C', faceTop: 0.3, variant: v, workDir: w, outPath: path.join(w, 'video.mp4'), ...c });
+      assert.equal(r.variant, v, id);
+      assert.ok(await exists(r.path) && await exists(r.poster), id);
+      assert.equal(r.width, 1080); assert.equal(r.height, 1920);
+      assert.ok(r.duration > 8, id);
+      assert.equal(r.subtitles.map((x) => x.text).join(' '), GUION, `${id}: los subtítulos son el guion, palabra por palabra`);
+      assert.ok(await esta(w, 'u_ia.png'), `${id}: etiqueta «Personaje creado con IA»`);
+      assert.equal(await esta(w, 'u_precio.png'), !!c.price && (!!c.photoPath || v !== 'tarjeta'), `${id}: precio durante el clip solo si hay precio (en «tarjeta» sin foto va solo en el cierre)`);
+      assert.equal(!!r.card, !!c.photoPath, `${id}: la foto real sale durante el clip solo si hay foto`);
+      assert.equal(await esta(w, 'u_c_foto.png') || (v === 'dividida' && !!c.photoPath), !!c.photoPath, `${id}: foto en el cierre`);
+      if (r.card) assert.ok(r.card.y + 36 >= 124 && r.card.x >= 0 && r.card.x + r.card.w <= 1080 && r.card.y + r.card.h <= 1920, `${id}: la foto queda dentro de la pantalla y debajo de la etiqueta de IA (la tarjeta trae 36 px de margen transparente para la sombra)`);
+      assert.equal(await esta(w, 'u_c_marca.png'), !!c.negocio, `${id}: la marca sale en el cierre si la hay`);
+      assert.equal(await esta(w, 'u_marca.png'), !!c.negocio && v === 'tarjeta', `${id}: marca fija en la esquina solo en «tarjeta»`);
+      assert.equal(await esta(w, 'u_firma.png'), !!c.negocio && v === 'momento', `${id}: firma al inicio solo en «momento»`);
+      assert.equal(r.marcaEn ?? null, c.negocio ? { tarjeta: 'esquina y cierre', dividida: 'cierre', momento: 'firma al inicio y cierre' }[v] : null, id);
+      assert.equal(r.marca?.logo ?? false, !!c.negocio?.logoPath, id);
+    }
+  }
+  // Sin `variant` (y sin la variable de entorno) se elige sola con la semilla del trabajo, y un re-render con otro guion la conserva.
+  delete process.env.PEV_UGC_VARIANT;
+  try {
+    const c = casos.completo, esperada = pickVariant(await variantSeed({ negocio: c.negocio, photoPath: c.photoPath }));
+    let w = path.join(dir, 'var-auto');
+    assert.equal((await renderUgc({ clipPath: clip, script: GUION, accent: '#C89B3C', workDir: w, outPath: path.join(w, 'video.mp4'), ...c })).variant, esperada);
+    w = path.join(dir, 'var-inventada');
+    assert.equal((await renderUgc({ clipPath: clip, script: 'Mira estas velas. Cuestan 500 pesos. Manda mensaje.', variant: 'no-existe', workDir: w, outPath: path.join(w, 'video.mp4'), ...c })).variant, esperada, 'otro guion no cambia la variante, y una variante desconocida no rompe: se elige sola');
+  } finally { process.env.PEV_UGC_VARIANT = 'tarjeta'; }
 });

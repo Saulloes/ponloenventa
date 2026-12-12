@@ -85,7 +85,7 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - [x] Lote: `scripts/eval.mjs` + 10 casos en `samples/`. Primera corrida real: ver bitácora.
 - [x] Lote `r1`: 8/10 pasan; el juez del lote dio 23.1/30 (foto de estudio 28.3, respaldo 19.7) y tres problemas repetidos. Arreglos generales: silueta alineada + reintentos ante 429 (`vfetch`), revisión del recorte con tercer camino «foto original a cuadro completo», verificador de afirmaciones de estado/calidad, números con letra (`src/numbers.mjs`).
 - [x] Lote `r2`: 10/10 pasan las comprobaciones automáticas; tiempo mediano 212 s; ~US$0.48 por video (estimado). Calificación visual del juez: ver bitácora.
-- [x] Enlace público: https://web-production-20793921.up.railway.app (Railway, proyecto `ponlo-en-venta`, tope de 25 videos al día; desde el 11-dic a mediodía con código de acceso y en https://www.ponloenventa.com). Prueba real de punta a punta: listo en 322 s. Sin volumen: un redeploy borra los videos. El panel de Deska ya apunta ahí.
+- [x] Enlace público: https://www.ponloenventa.com (Railway, tope de 25 videos al día; desde el 11-dic a mediodía con código de acceso y en https://www.ponloenventa.com). Prueba real de punta a punta: listo en 322 s. Desde el 11-dic noche con volumen persistente en `/app/data` (ver «Noche del 11-dic, cierre»). El panel de Deska apunta a `www.ponloenventa.com`.
 - [x] Juez del lote sobre `r2`: 26.2/30 (antes 23.1). Falla grave corregida: marca, modelo o especificación que el vendedor no dijo ya no se publica (`unstated_specifics`, `checkUnstated` en `src/agent.mjs`); se sugiere como tip. Probado en texto con los 10 casos (`scripts/texto-check.mjs`) y de punta a punta con guitarra (`r3`). Sigue flojo: camino «foto original» (artículo chico, cuarto alrededor) y recorte que aún se ve pegado en 4 casos.
 - [x] deskathon-judge: 59/110 (antes 49). Lo que más suma depende de Saúl: grabar el demo y cargar los paneles en Deska.
 - [x] vendedor-real leyó la web: textos corregidos (3 a 5 minutos, «tu equipo», «mismo artículo con mejor luz»).
@@ -160,3 +160,13 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - No verificado: recorrido con motor real por el servidor antes del despliegue de las 18:15 (se prueba en producción); Safari iOS para el logo.
 - 21:10: «sin foto» y «Cambiar algo» probados en producción (151 s y 133 s). Revisor de la grabación: rechaza cifras/compromisos no dichos y palabras trabadas. Web: «Escuchar anuncio», precio opcional, la versión aprobada se conserva si un cambio falla. Docs al producto actual (`docs/descripcion-entrega.md`, `docs/demo-guion.md`).
 - Falta: paneles en Deska Desktop y su grabación; juez; video demo; decidir qué negocio sale en el demo.
+
+## Noche del 11-dic, cierre (22:45)
+- Web tras la revisión de Saúl: «Cuéntanos» con ejemplos al azar, chips de datos (precio, horario, entrega, zona) que se quitan, tonos, sin micrófono ni enlace a WhatsApp; resultado con «Compartir mi video» (teléfono) o «Descargar el video»; «Tus videos» en el teléfono; pie de página; sonido en los ejemplos; botón atrás.
+- Pantalla de espera: sin número de «ayudantes»; cada paso mostrado es un paso real. El modo simulado imita el camino real.
+- Montaje: 3 variantes (`tarjeta`, `dividida`, `momento`), elección estable por negocio y foto (`PEV_UGC_VARIANT` la fuerza). Sin verificar: sincronía de la palabra resaltada en `momento` (tiempos estimados) y qué tapa la interfaz de Reels en `dividida`.
+- Registro de uso: `server/registro.mjs` → Supabase (variables `SUPABASE_URL` y `SUPABASE_KEY`, llave publicable de solo-insertar). Guarda encargo, guion, publicación, tiempos, costo y errores; no guarda fotos, videos ni IP. Vista `resumen_diario` en el panel de Supabase.
+- Deska Desktop 2.10.0: las dos carpetas cargan «Ready»; `verificar_anuncio` probado a mano. Falta: llamada desde otro agente y grabarlo. Duda para el staff: si dos paneles suman 7 + 3 y si basta «Load a folder».
+- Pruebas: 141 de 141. Tres usuarios de prueba en modo simulado; sin prueba real del motor después de estos cambios.
+- Pendiente: prueba real en producción de las variantes, video demo, descripción final, juez.
+

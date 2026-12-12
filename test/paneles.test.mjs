@@ -6,6 +6,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { crearDom, crearRed, ejecutarPagina } from './_dom.mjs';
 import { levantar, resultadoSimulado, espera } from './_servidor.mjs';
@@ -14,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'web', 'app.js'), DESKA = path.join(ROOT, 'deska', 'ponlo-en-venta', 'app.js');
 
 // ---------- respuestas reales del servidor ----------
-let S, S2, REAL, UGC; // REAL = { creado: {id, token}, trabajando: {...con pasos}, listo: {...} }; UGC = lo mismo con el ejemplo de la plantilla con personaje
+let S, S2, S3, REAL, UGC, HOLD; // REAL = { creado: {id, token}, trabajando: {...con pasos}, listo: {...} }; UGC = lo mismo con el ejemplo de la plantilla con personaje
 before(async () => {
   const { base, foto } = await resultadoSimulado();
   S = await levantar(base);
@@ -35,14 +36,25 @@ before(async () => {
   let t2, l2;
   for (let i = 0; i < 300 && !l2; i++) {
     const j = await (await fetch(`${S2.url}/api/jobs/${c2.id}`)).json();
-    if (!t2 && j.status === 'trabajando' && j.pasos.some((p) => p.imagen) && j.pasos.some((p) => p.comparacion)) t2 = j;
+    if (!t2 && j.status === 'trabajando' && j.pasos.some((p) => p.imagen) && j.pasos.some((p) => p.veredicto === 'rechazado')) t2 = j;
     if (j.status === 'listo') l2 = j;
     await espera(40);
   }
   assert.ok(t2 && l2, 'capturé el ejemplo con personaje a medias y al final');
   UGC = { creado: c2, trabajando: t2, listo: l2 };
+  // Tercero: el camino en que el personaje sostiene el artículo (PEV_UGC_HOLD), el único con comparación lado a lado.
+  S3 = await levantar(null, { PEV_FAKE_MS: '2500', PEV_UGC_HOLD: 'ref' });
+  const c3 = await (await fetch(S3.url + '/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto: 'Vendo esta vela en $300', foto }) })).json();
+  let t3;
+  for (let i = 0; i < 300 && !t3; i++) {
+    const j = await (await fetch(`${S3.url}/api/jobs/${c3.id}`)).json();
+    if (j.status === 'trabajando' && j.pasos.some((p) => p.imagen) && j.pasos.some((p) => p.comparacion)) t3 = j;
+    await espera(40);
+  }
+  assert.ok(t3, 'capturé el ejemplo con comparación a medias');
+  HOLD = { creado: c3, trabajando: t3 };
 });
-after(() => { S?.proc.kill('SIGKILL'); S2?.proc.kill('SIGKILL'); });
+after(() => { S?.proc.kill('SIGKILL'); S2?.proc.kill('SIGKILL'); S3?.proc.kill('SIGKILL'); });
 
 test('contrato: `pasos` del servidor trae tipo/nombre/titulo/ok (y detalle o texto según el caso)', () => {
   const notas = REAL.trabajando.pasos.filter((p) => p.tipo === 'nota'), pasos = REAL.trabajando.pasos.filter((p) => p.tipo === 'paso');
@@ -67,7 +79,7 @@ async function abrirWeb({ guardado = {}, rutas, extra = {}, almacen }) {
   class FormData { constructor() { this.campos = {}; } append(k, v) { this.campos[k] = v; } }
   ejecutarPagina(WEB, { document: dom.document, window, localStorage, navigator, history, location, fetch: red.fetch, ...dom.relojes, FormData, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, Event: class {}, File: class {}, createImageBitmap: undefined, ...extra });
   await dom.asentar();
-  return { ...dom, red, localStorage };
+  return { ...dom, red, localStorage, window };
 }
 const visible = (w) => ['v-codigo', 'v-foto', 'v-texto', 'v-trabajando', 'v-error', 'v-resultado', 'v-no'].filter((v) => !w.$(v).hidden);
 
@@ -86,7 +98,7 @@ test('web: pinta las notas del servidor con nombre, título y detalle, y el paso
 const bajo = (e) => e.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...bajo(c)]));
 
 test('web: la pantalla de espera pinta al equipo con su estado, el guion, la cara del personaje y el rechazo como algo bueno', async () => {
-  const { id, token } = UGC.creado, job = UGC.trabajando;
+  const { id, token } = HOLD.creado, job = HOLD.trabajando;
   const w = await abrirWeb({ guardado: { 'pev.job': id, 'pev.token': `${id}:${token}` }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: job }), 'GET /files/[a-f0-9]+/vista/comparacion-\\d\\.jpg': () => ({ status: 200 }) } });
   assert.deepEqual(visible(w), ['v-trabajando']);
   const notas = job.pasos.filter((p) => p.tipo === 'nota'), lis = w.$('lista-pasos').children;
@@ -98,7 +110,13 @@ test('web: la pantalla de espera pinta al equipo con su estado, el guion, la car
   assert.match(estadoDe('Analista').className, /es-listo/);
   assert.match(estadoDe('Analista').textContent, /listo/);
   assert.ok(equipo.some((li) => /es-esperando|es-trabajando/.test(li.className)), 'a medio trabajo alguien sigue esperando o trabajando');
-  assert.match(w.$('equipo-resumen').textContent, new RegExp(`Somos ${job.equipo.length} ayudantes`));
+  // El encabezado no afirma un número de «ayudantes de IA»; el `tipo` de cada integrante viaja en los datos pero no se muestra.
+  assert.ok(job.equipo.every((m) => ['ia', 'regla', 'programa'].includes(m.tipo)), 'el servidor dice qué es cada integrante');
+  assert.equal(job.equipo.find((m) => m.agente === 'render').tipo, 'programa', 'el editor es un programa, no IA');
+  assert.equal(UGC.trabajando.equipo.find((m) => m.agente === 'fidelidad').tipo, 'regla', 'en el anuncio con personaje el revisor del artículo no usa un modelo');
+  assert.equal(job.equipo.find((m) => m.agente === 'fidelidad').tipo, 'ia', 'salvo cuando el personaje sostiene el artículo: ahí sí compara un modelo');
+  assert.ok(!/\d|ayudantes|IA/.test(w.$('equipo-resumen').textContent));
+  assert.equal(estadoDe('Editor').children.length, 3, 'sin marca de tipo');
   // Guion como cita.
   const iG = notas.findIndex((n) => n.guion), cita = bajo(lis[iG]).find((e) => e.tag === 'blockquote');
   assert.equal(cita.textContent, `«${notas[iG].guion}»`);
@@ -112,7 +130,7 @@ test('web: la pantalla de espera pinta al equipo con su estado, el guion, la car
   const iR = notas.findIndex((n) => n.veredicto === 'rechazado');
   assert.match(lis[iR].className, /v-rechazado/);
   assert.ok(lis[iR].textContent.includes('Rechazamos este intento porque cambiaba tu artículo; usamos tu foto real.'));
-  assert.equal(lis[iR].children[0].textContent, '✕');
+  assert.equal(lis[iR].children[0].textContent, '↻', 'una corrección, no un tache: no es una falla del video');
   const pedida = w.red.llamadas.find((x) => x.url === notas[iR].comparacion);
   assert.ok(pedida, 'pidió la comparación');
   assert.equal(pedida.headers['X-Owner-Token'], token);
@@ -288,6 +306,330 @@ test('web: un trabajo viejo sin llave guardada sigue pudiendo pedir cambios (sin
   const c = w.red.llamadas.find((x) => x.method === 'POST' && x.url.endsWith('/cambio'));
   assert.ok(c, 'el cambio se envió');
   assert.equal('X-Owner-Token' in c.headers, false, 'no manda la llave de otro trabajo');
+});
+
+// ---------- «Cuéntanos»: ejemplos, datos y tono ----------
+const FUENTE = readFileSync(WEB, 'utf8');
+// La lista de ejemplos, tal como está escrita en web/app.js (un literal sin código).
+const EJEMPLOS = new Function('return ' + /const EJEMPLOS = (\{[\s\S]*?\n  \});/.exec(FUENTE)[1])();
+const azar = (n) => Object.assign(Object.create(Math), { random: () => n });
+const elegirFoto = (w) => w.$('in-foto').emitir('change', { target: { files: [{ type: 'image/jpeg', size: 5000 }] } });
+const pulsado = (b) => b.getAttribute('aria-pressed') === 'true';
+
+test('web: el ejemplo del campo sale de la lista (una para producto y otra para servicio) y cambia con el azar', async () => {
+  for (const lista of [EJEMPLOS.producto, EJEMPLOS.servicio]) assert.ok(lista.length >= 4 && lista.length <= 5 && new Set(lista).size === lista.length);
+  assert.ok(!EJEMPLOS.producto.some((e) => EJEMPLOS.servicio.includes(e)), 'conjuntos separados');
+  assert.ok(![...EJEMPLOS.producto, ...EJEMPLOS.servicio].some((e) => /vela|cobra 500/i.test(e)), 'ya no es nuestro caso de prueba');
+  const vistos = new Set();
+  for (const n of [0, 0.3, 0.55, 0.8, 0.999]) {
+    const w = await abrirWeb({ rutas: rutasServicio(), extra: { Math: azar(n) } });
+    await elegirFoto(w);
+    assert.deepEqual(visible(w), ['v-texto']);
+    const p = w.$('in-texto').placeholder;
+    assert.ok(EJEMPLOS.producto.some((e) => p === 'Por ejemplo: ' + e), p);
+    vistos.add(p);
+    await w.$('btn-sin-foto').emitir('click');
+    const s = w.$('in-texto').placeholder;
+    assert.ok(EJEMPLOS.servicio.some((e) => s === 'Por ejemplo: ' + e), s);
+    assert.match(w.$('p-texto').textContent, /^Qué servicio das y qué lo hace especial/);
+  }
+  assert.ok(vistos.size >= 4, 'rota entre los ejemplos');
+});
+
+test('web: un chip de dato abre su campo, se quita con otro toque o con la ✕, y lo escrito ahí se compone en el texto sin tocar lo escrito a mano', async () => {
+  const w = await abrirWeb({ rutas: rutasServicio() });
+  await w.$('btn-sin-foto').emitir('click');
+  const chips = () => w.$('chips-datos').children, campos = () => w.$('campos-datos').children, tonos = () => w.$('chips-tono').children;
+  assert.deepEqual(chips().map((b) => b.textContent), ['Precio', 'Horario', 'Zona o ciudad', 'Cita o contacto']);
+  assert.equal(campos().length, 0); assert.ok(chips().every((b) => !pulsado(b)));
+  // Precio: se activa, muestra su campo y se escribe.
+  await chips()[0].emitir('click');
+  assert.ok(pulsado(chips()[0])); assert.equal(campos().length, 1);
+  const campo = (i) => campos()[i].children[1], quitar = (i) => campos()[i].children[2];
+  assert.equal(campos()[0].children[0].textContent, 'Precio');
+  campo(0).value = '999'; await campo(0).emitir('input');
+  // Otro toque al chip lo quita y borra su dato; al volver a activarlo el campo está vacío.
+  await chips()[0].emitir('click');
+  assert.equal(campos().length, 0); assert.ok(!pulsado(chips()[0]));
+  assert.equal(w.localStorage.getItem('pev.extras'), null);
+  await chips()[0].emitir('click');
+  assert.equal(campo(0).value, '');
+  campo(0).value = ' 220 '; await campo(0).emitir('input');
+  await chips()[1].emitir('click');
+  campo(1).value = 'lunes a sábado, de 9 a 6.'; await campo(1).emitir('input');
+  // La ✕ quita el dato igual que el chip.
+  await chips()[2].emitir('click');
+  campo(2).value = 'Zapopan'; await campo(2).emitir('input');
+  assert.equal(campos().length, 3);
+  await quitar(2).emitir('click');
+  assert.equal(campos().length, 2); assert.ok(!pulsado(chips()[2]));
+  // Un chip activo con el campo vacío no añade nada.
+  await chips()[3].emitir('click');
+  // Tono: uno a la vez y se puede quitar.
+  assert.deepEqual(tonos().map((b) => b.textContent), ['Cercano', 'Elegante', 'Divertido', 'Directo', 'De temporada']);
+  await tonos()[1].emitir('click'); assert.deepEqual(tonos().map(pulsado), [false, true, false, false, false]);
+  await tonos()[1].emitir('click'); assert.ok(tonos().every((b) => !pulsado(b)));
+  await tonos()[2].emitir('click'); await tonos()[0].emitir('click');
+  assert.deepEqual(tonos().map(pulsado), [true, false, false, false, false]);
+  assert.deepEqual(JSON.parse(w.localStorage.getItem('pev.extras')), { datos: { precio: ' 220 ', horario: 'lunes a sábado, de 9 a 6.', cita: '' }, tono: 'cercano' });
+  const mano = 'Corto y peino a domicilio.  Llevo todo';
+  w.$('in-texto').value = mano;
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  const c = w.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs');
+  assert.equal(c.body.campos.texto, `${mano}\nPrecio: 220 pesos. Horario: lunes a sábado, de 9 a 6. Quiero un tono cercano.`);
+  assert.equal(w.$('in-texto').value, mano, 'lo escrito a mano no cambia');
+  assert.equal(w.$('txt-encargo').textContent, c.body.campos.texto, 'y la persona ve lo que se envió');
+});
+
+test('web: sin chips el texto viaja tal cual; con foto los datos son los de producto y un precio con letras no se retoca', async () => {
+  const w = await abrirWeb({ rutas: rutasServicio() });
+  await elegirFoto(w);
+  assert.deepEqual(w.$('chips-datos').children.map((b) => b.textContent), ['Precio', 'Horario', 'Entrega o envíos', 'Zona o ciudad']);
+  await w.$('chips-datos').children[0].emitir('click');
+  const inp = w.$('campos-datos').children[0].children[1];
+  inp.value = '$95 la hogaza'; await inp.emitir('input');
+  w.$('in-texto').value = 'Pan de masa madre';
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  assert.equal(w.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs').body.campos.texto, 'Pan de masa madre\nPrecio: $95 la hogaza.');
+});
+
+// ---------- «Tus videos» ----------
+const ID_B = 'b'.repeat(24), ID_C = 'c'.repeat(24);
+const guardados = (w) => JSON.parse(w.localStorage.getItem('pev.videos') || '[]');
+
+test('web: «Tus videos» guarda el trabajo al crearlo y lo actualiza al terminar (título, miniatura); máximo 10, el más nuevo arriba', async () => {
+  const { id, token } = REAL.creado;
+  const viejos = Array.from({ length: 10 }, (_, i) => ({ id: String(i).repeat(24), token: 't', titulo: 'Viejo ' + i, fecha: Date.now() - 1000 * (i + 1), poster: '', estado: 'listo', texto: 'x' }));
+  let listo = false;
+  const w = await abrirWeb({ guardado: { 'pev.videos': JSON.stringify(viejos) }, rutas: { 'POST /api/jobs': () => ({ status: 201, body: REAL.creado }), [`GET /api/jobs/${id}`]: () => ({ status: 200, body: listo ? REAL.listo : REAL.trabajando }), 'GET /files/.*': () => ({ status: 200 }) } });
+  assert.equal(w.$('tus-videos').hidden, false); assert.equal(w.$('btn-videos').hidden, false);
+  assert.equal(w.$('lista-videos').children.length, 10);
+  await elegirFoto(w);
+  w.$('in-texto').value = 'Vendo velas de soya en $500';
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  assert.deepEqual(visible(w), ['v-trabajando']);
+  let l = guardados(w);
+  assert.equal(l.length, 10, 'no pasa de 10');
+  assert.equal(l[0].id, id); assert.equal(l[0].token, token); assert.equal(l[0].estado, 'haciendo'); assert.equal(l[0].texto, 'Vendo velas de soya en $500');
+  assert.equal(l[0].titulo, 'Vendo velas de soya en $500'); assert.equal(typeof l[0].fecha, 'number'); assert.equal(l[0].poster, '');
+  assert.equal(l.at(-1).id, viejos[8].id, 'sale el más viejo');
+  listo = true; await w.tick();
+  assert.deepEqual(visible(w), ['v-resultado']);
+  l = guardados(w);
+  assert.equal(l[0].estado, 'listo'); assert.equal(l[0].poster, REAL.listo.resultado.video.poster); assert.equal(l[0].titulo, REAL.listo.resultado.publicacion.titulo);
+  // «Empezar otro» ya no pierde el video: sigue en la lista, con su miniatura, y no pide confirmar.
+  let preguntas = 0; w.window.confirm = () => { preguntas++; return true; };
+  await w.$('btn-nuevo').emitir('click');
+  assert.equal(preguntas, 0); assert.deepEqual(visible(w), ['v-foto']);
+  assert.equal(w.localStorage.getItem('pev.job'), null);
+  const li = w.$('lista-videos').children[0];
+  assert.ok(li.textContent.includes(REAL.listo.resultado.publicacion.titulo) && li.textContent.includes('Listo'));
+  assert.equal(bajo(li).find((e) => e.tag === 'img').src, REAL.listo.resultado.video.poster);
+});
+
+test('web: tocar uno de «Tus videos» abre su resultado con su llave; si el servidor dice 404 se marca «ya no está disponible» y se puede quitar', async () => {
+  const { id, token } = REAL.creado;
+  const lista = [
+    { id, token, titulo: 'Velas de soya', fecha: Date.now() - 3600e3, poster: `/files/${id}/video.jpg?v=1`, estado: 'listo', texto: 'Vendo velas' },
+    { id: ID_B, token: 'llave-b', titulo: 'Pan de masa madre', fecha: Date.now() - 7200e3, poster: `/files/${ID_B}/video.jpg?v=1`, estado: 'listo', texto: 'Vendo pan' },
+    { id: ID_C, token: 'llave-c', titulo: 'Café de la semana pasada', fecha: Date.now() - 3 * 86400e3, poster: `/files/${ID_C}/video.jpg?v=1`, estado: 'listo', texto: 'Vendo café' },
+  ];
+  const no = () => ({ status: 404, body: { error: 'No encontré ese video.' } });
+  const w = await abrirWeb({ guardado: { 'pev.videos': JSON.stringify(lista) }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: REAL.listo }), [`GET /api/jobs/${ID_B}`]: no, [`GET /api/jobs/${ID_C}`]: no, 'GET /files/.*': () => ({ status: 200 }) } });
+  assert.deepEqual(visible(w), ['v-foto']);
+  const items = () => w.$('lista-videos').children;
+  // El de hace tres días se revisó solo al abrir la página (el servidor los borra al día); el de hace dos horas, no.
+  assert.equal(guardados(w)[2].estado, 'caduco'); assert.equal(guardados(w)[1].estado, 'listo');
+  assert.ok(items()[2].textContent.includes('Ya no está disponible'));
+  assert.equal(w.red.llamadas.filter((x) => x.url.includes(ID_B)).length, 0);
+  // Tocar uno que el servidor ya no tiene: se queda en la portada, se marca y se ofrece quitarlo.
+  await items()[1].children[0].emitir('click'); await w.asentar();
+  assert.deepEqual(visible(w), ['v-foto']);
+  assert.equal(guardados(w)[1].estado, 'caduco');
+  assert.ok(items()[1].textContent.includes('Ya no está disponible') && items()[1].textContent.includes('Pan de masa madre'));
+  assert.equal(items()[1].children[0].disabled, true);
+  assert.equal(bajo(items()[1]).filter((e) => e.tag === 'img').length, 0, 'sin miniatura rota');
+  assert.equal(items()[1].children[1].textContent, 'Quitar de la lista');
+  await items()[1].children[1].emitir('click');
+  assert.deepEqual(guardados(w).map((v) => v.id), [id, ID_C]);
+  assert.equal(items().length, 2);
+  // Tocar uno disponible: abre su resultado y manda su llave.
+  await items()[0].children[0].emitir('click'); await w.asentar();
+  assert.deepEqual(visible(w), ['v-resultado']);
+  assert.equal(w.$('video').src, REAL.listo.resultado.video.url);
+  assert.equal(w.red.llamadas.findLast((x) => x.url === `/api/jobs/${id}`).headers['X-Owner-Token'], token);
+  assert.equal(w.localStorage.getItem('pev.job'), id);
+  // Y desde ahí se le puede pedir un cambio con esa misma llave.
+  assert.equal(w.localStorage.getItem('pev.token'), `${id}:${token}`);
+  // Sin videos guardados el bloque y el botón de la barra no salen.
+  const w2 = await abrirWeb({ rutas: {} });
+  assert.equal(w2.$('tus-videos').hidden, true); assert.equal(w2.$('btn-videos').hidden, true);
+});
+
+test('web: si al pedir un cambio el video ya no existe (404), se ofrece empezar de nuevo con el mismo texto y se recupera el encargo', async () => {
+  const { id, token } = UGC.creado;
+  const entrada = { id, token, titulo: 'Estética', fecha: Date.now() - 1000, poster: '', estado: 'listo', texto: 'Corto y peino a domicilio', datos: { precio: '150' }, tono: 'cercano', sinFoto: true };
+  const w = await abrirWeb({ guardado: { 'pev.job': id, 'pev.videos': JSON.stringify([entrada]) }, rutas: rutasServicio({ [`POST /api/jobs/${id}/cambio`]: () => ({ status: 404, body: { error: 'No encontré ese video. Puede que ya se haya borrado (los guardamos un día).' } }) }) });
+  assert.deepEqual(visible(w), ['v-resultado']);
+  assert.equal(w.$('btn-mismo-texto').hidden, true);
+  w.$('in-cambio').value = 'Hazlo más corto.';
+  await w.$('f-cambio').emitir('submit', { submitter: w.$('btn-x') }); await w.asentar();
+  assert.match(w.$('e-cambio').textContent, /^Ese video ya se borró/);
+  assert.equal(w.$('btn-mismo-texto').hidden, false);
+  assert.equal(guardados(w)[0].estado, 'caduco');
+  await w.$('btn-mismo-texto').emitir('click');
+  assert.deepEqual(visible(w), ['v-texto']);
+  assert.equal(w.$('in-texto').value, 'Corto y peino a domicilio');
+  assert.equal(w.$('campos-datos').children[0].children[1].value, '150');
+  assert.ok(pulsado(w.$('chips-tono').children[0]));
+  assert.equal(w.localStorage.getItem('pev.job'), null);
+});
+
+// ---------- hallazgos de los testers (uso real) ----------
+test('web: un id roto en pev.job no deja la página consultando para siempre: se limpia y abre la portada', async () => {
+  const w = await abrirWeb({ guardado: { 'pev.job': '../../etc', 'pev.token': 'x:y' }, rutas: {} });
+  assert.deepEqual(visible(w), ['v-foto']);
+  assert.equal(w.localStorage.getItem('pev.job'), null);
+  assert.equal(w.red.llamadas.filter((x) => x.url.startsWith('/api/jobs')).length, 0);
+  // Y si el servidor contesta 400 a un id con buena forma, igual.
+  const id = 'd'.repeat(24);
+  const w2 = await abrirWeb({ guardado: { 'pev.job': id }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 400, body: { error: 'Esa dirección no es válida.' } }) } });
+  assert.deepEqual(visible(w2), ['v-foto']); assert.equal(w2.localStorage.getItem('pev.job'), null);
+});
+
+test('web: el aviso de «no pudimos hacer ese cambio» sale una vez; al reabrir el mismo video ya no', async () => {
+  const id = REAL.creado.id, almacen = almacenLocal({ 'pev.job': id });
+  const body = { ...REAL.listo, resultado: { ...REAL.listo.resultado, cambio_fallido: { aviso: 'No pudimos hacer ese cambio; aquí sigue tu video anterior.' } } };
+  const rutas = { [`GET /api/jobs/${id}`]: () => ({ status: 200, body }), 'GET /files/.*': () => ({ status: 200 }) };
+  const w = await abrirWeb({ almacen, rutas });
+  assert.equal(w.$('aviso-cambio').hidden, false);
+  const w2 = await abrirWeb({ almacen, rutas });
+  assert.deepEqual(visible(w2), ['v-resultado']);
+  assert.equal(w2.$('aviso-cambio').hidden, true); assert.equal(w2.$('t-resultado').textContent, 'Tu video está listo');
+});
+
+test('web: sin foto, lo que no se entregó no habla de «otra foto»; con foto sí', async () => {
+  const id = UGC.creado.id, resultado = { entregable: false, video: null, publicacion: {}, bitacora: [], motivo: 'No pasó.', que_hacer: 'Vuelve a intentarlo.' };
+  for (const [con_foto, boton] of [[false, 'Intentar otra vez'], [true, 'Intentar con otra foto']]) {
+    const w = await abrirWeb({ guardado: { 'pev.job': id }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: { id, status: 'no_entregable', pasos: [], version: 1, con_foto, resultado } }) } });
+    assert.deepEqual(visible(w), ['v-no']);
+    assert.equal(w.$('btn-no-reintentar').textContent, boton);
+  }
+});
+
+test('web: en teléfono con Web Share de archivos, «Compartir mi video» es el botón principal y comparte el MP4; sin eso, descargar', async () => {
+  const id = UGC.creado.id, compartidos = [];
+  const rutas = { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: UGC.listo }), 'GET /files/.*': () => ({ status: 200 }) };
+  class Archivo { constructor(partes, nombre, o) { this.name = nombre; this.type = o?.type; } }
+  const navigator = { canShare: (d) => Array.isArray(d.files) && d.files.length === 1, share: async (d) => { compartidos.push(d); } };
+  const window = { scrollTo() {}, scrollY: 0, addEventListener() {}, confirm: () => true, matchMedia: () => ({ matches: true }) };
+  const w = await abrirWeb({ guardado: { 'pev.job': id }, rutas, extra: { navigator, window, File: Archivo } });
+  assert.equal(w.$('btn-compartir').hidden, false);
+  assert.equal(w.$('btn-descargar').className, 'btn secundario grande');
+  await w.$('btn-compartir').emitir('click'); await w.asentar();
+  assert.equal(compartidos.length, 1);
+  assert.equal(compartidos[0].files[0].name, 'mi-anuncio.mp4'); assert.equal(compartidos[0].files[0].type, 'video/mp4');
+  assert.equal('url' in compartidos[0], false, 'se comparte el archivo, no una liga');
+  const w2 = await abrirWeb({ guardado: { 'pev.job': id }, rutas });
+  assert.equal(w2.$('btn-compartir').hidden, true);
+  assert.equal(w2.$('btn-descargar').className, 'btn primario grande');
+});
+
+test('web: el código de acceso sirve aunque el navegador no deje guardar; uno que ya no vale se explica y regresa a «Cuéntanos»', async () => {
+  const almacen = almacenLocal();
+  almacen.setItem = () => { throw new Error('SecurityError'); };
+  let n = 0;
+  const w = await abrirWeb({ almacen, rutas: {
+    'GET /api/health': () => ({ status: 200, body: { ok: true, requiere_codigo: true, servicios: true } }), 'POST /api/acceso': () => ({ status: 200, body: { ok: true } }),
+    'POST /api/jobs': () => (++n === 1 ? { status: 401, body: { error: 'Ese código de acceso no es correcto.' } } : { status: 201, body: UGC.creado }),
+    [`GET /api/jobs/${UGC.creado.id}`]: () => ({ status: 200, body: UGC.listo }), 'GET /files/.*': () => ({ status: 200 }),
+  } });
+  assert.deepEqual(visible(w), ['v-codigo']);
+  w.$('in-codigo').value = 'viejo'; await w.$('f-codigo').emitir('submit'); await w.asentar();
+  assert.deepEqual(visible(w), ['v-foto']);
+  await w.$('btn-sin-foto').emitir('click');
+  w.$('in-texto').value = 'Doy clases de guitarra a domicilio';
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  const primero = w.red.llamadas.find((x) => x.method === 'POST' && x.url === '/api/jobs');
+  assert.equal(primero.headers['X-Access-Code'], 'viejo', 'el código viaja aunque no se pudo guardar');
+  assert.deepEqual(visible(w), ['v-codigo']);
+  assert.match(w.$('e-codigo').textContent, /^Ese código ya no es válido/);
+  w.$('in-codigo').value = 'nuevo'; await w.$('f-codigo').emitir('submit'); await w.asentar();
+  assert.deepEqual(visible(w), ['v-texto'], 'regresa a donde iba');
+  assert.equal(w.$('in-texto').value, 'Doy clases de guitarra a domicilio');
+  await w.$('f-texto').emitir('submit'); await w.asentar();
+  assert.equal(w.red.llamadas.findLast((x) => x.method === 'POST' && x.url === '/api/jobs').headers['X-Access-Code'], 'nuevo');
+  assert.deepEqual(visible(w), ['v-resultado']);
+});
+
+test('web: «Tus videos» pregunta por los que quedaron «haciendo» y los pone al día; ir a la lista suelta el trabajo en pantalla', async () => {
+  const { id, token } = REAL.creado;
+  const lista = [{ id, token, titulo: 'Velas', fecha: Date.now() - 60e3, poster: '', estado: 'haciendo', texto: 'Vendo velas' }, { id: ID_B, token: 't', titulo: 'Pan', fecha: Date.now() - 90e3, poster: '', estado: 'haciendo', texto: 'Vendo pan' }];
+  const w = await abrirWeb({ guardado: { 'pev.videos': JSON.stringify(lista) }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: REAL.listo }), [`GET /api/jobs/${ID_B}`]: () => ({ status: 200, body: { id: ID_B, status: 'error', pasos: [], error: 'x' } }), 'GET /files/.*': () => ({ status: 200 }) } });
+  assert.deepEqual(visible(w), ['v-foto']);
+  assert.deepEqual(guardados(w).map((v) => [v.id, v.estado]), [[id, 'listo']], 'el terminado queda listo y el que falló se quita');
+  assert.equal(guardados(w)[0].poster, REAL.listo.resultado.video.poster);
+  await w.$('lista-videos').children[0].children[0].emitir('click'); await w.asentar();
+  assert.deepEqual(visible(w), ['v-resultado']); assert.equal(w.localStorage.getItem('pev.job'), id);
+  await w.$('btn-videos').emitir('click');
+  assert.deepEqual(visible(w), ['v-foto']); assert.equal(w.localStorage.getItem('pev.job'), null, 'al recargar no se reabre solo');
+});
+
+test('web: los avisos junto a los campos se borran al escribir; «Empezar otro» con borrador pide confirmar; sin red, un video ya hecho no dice «ya lo estamos haciendo»', async () => {
+  const w = await abrirWeb({ rutas: rutasServicio() });
+  await w.$('btn-sin-foto').emitir('click');
+  w.$('in-texto').value = 'hola';
+  await w.$('f-texto').emitir('submit');
+  assert.equal(w.$('e-texto').hidden, false);
+  w.$('in-texto').value = 'Doy clases de guitarra'; await w.$('in-texto').emitir('input');
+  assert.equal(w.$('e-texto').hidden, true);
+  let preguntas = 0; w.window.confirm = () => { preguntas++; return false; };
+  await w.$('btn-nuevo').emitir('click');
+  assert.equal(preguntas, 1); assert.deepEqual(visible(w), ['v-texto'], 'si dice que no, se queda con su borrador');
+  // Sin red al volver a un video que ya estaba listo.
+  const id = REAL.creado.id;
+  const w2 = await abrirWeb({ guardado: { 'pev.job': id, 'pev.videos': JSON.stringify([{ id, token: 't', titulo: 'Velas', fecha: Date.now(), poster: '', estado: 'listo', texto: 'Vendo velas' }]) }, rutas: { [`GET /api/jobs/${id}`]: () => { throw new TypeError('Failed to fetch'); } } });
+  assert.deepEqual(visible(w2), ['v-trabajando']);
+  assert.equal(w2.$('t-trabajando').textContent, 'Tu video ya está hecho');
+  assert.match(w2.$('p-espera').textContent, /^No hay conexión/);
+});
+
+// ---------- lo que ya no está en la web ----------
+test('web: no queda micrófono ni dictado, ni enlace o botón de WhatsApp, ni «Marketplace»; el resultado descarga y copia', () => {
+  const html = readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8'), css = readFileSync(path.join(ROOT, 'web', 'app.css'), 'utf8'), manifiesto = readFileSync(path.join(ROOT, 'web', 'manifest.webmanifest'), 'utf8');
+  for (const [nombre, t] of [['index.html', html], ['app.js', FUENTE], ['app.css', css], ['manifest', manifiesto]]) {
+    assert.ok(!/micr[oó]fono|dictado|d[ií]ctal[oa]|\bdictar\b/i.test(t), `${nombre}: sin micrófono ni dictado`);
+    assert.ok(!/wa\.me|api\.whatsapp|whatsapp:\/\//i.test(t), `${nombre}: sin enlace a WhatsApp`);
+    assert.ok(!/marketplace/i.test(t), `${nombre}: sin «Marketplace»`);
+    assert.ok(!/ayudantes de (IA|inteligencia)/i.test(t), `${nombre}: sin «ayudantes de IA»`);
+  }
+  assert.ok(!/btn-whats|Mandar por WhatsApp|Mensaje para WhatsApp|pista-mic/.test(html + FUENTE));
+  // WhatsApp solo aparece en la cita textual del negocio de ejemplo (sus palabras), no como destino ni acción.
+  assert.equal((html.match(/WhatsApp/g) || []).length, 1);
+  assert.match(html, /<blockquote>[^<]*WhatsApp[^<]*<\/blockquote>/);
+  assert.match(html, /id="btn-descargar"[^>]*class="btn primario grande"|class="btn primario grande"[^>]*id="btn-descargar"/);
+  assert.match(html, /Texto para tu publicación/);
+  assert.ok(!/Lo que cuidamos|class="promesas"/.test(html), 'la sección de promesas ya no está');
+  assert.match(html, /<footer[\s\S]*github\.com\/Saulloes\/ponloenventa[\s\S]*personaje creado con IA[\s\S]*Deskathon 2026[\s\S]*<\/footer>/);
+  assert.equal((html.match(/class="bocina"/g) || []).length, 5, 'cada ejemplo del abanico tiene su bocina');
+  assert.match(html, /un video de unos 10 segundos para tus redes: un personaje creado con IA presenta tu producto con tu foto real/);
+  assert.ok(!/rechazó algo|✕ rechazó/.test(html + FUENTE + css), 'la leyenda dice «corrigió algo»');
+  assert.match(html, /Copiar el texto de la publicación/);
+  assert.ok(!/"orientation"/.test(manifiesto));
+});
+
+test('web: el resultado junta título y descripción en un solo texto copiable; la versión corta solo sale si el servidor la manda', async () => {
+  const id = UGC.creado.id, pub = UGC.listo.resultado.publicacion;
+  const abrir = (publicacion) => abrirWeb({ guardado: { 'pev.job': id }, rutas: { [`GET /api/jobs/${id}`]: () => ({ status: 200, body: { ...UGC.listo, resultado: { ...UGC.listo.resultado, publicacion } } }), 'GET /files/.*': () => ({ status: 200 }) } });
+  const w = await abrir(pub);
+  assert.equal(w.$('txt-market').textContent, pub.titulo + pub.descripcion);
+  assert.equal(w.$('txt-whats').textContent, pub.whatsapp); assert.equal(w.$('panel-corto').hidden, false);
+  assert.equal(w.$('btn-descargar').href, UGC.listo.resultado.video.url + '&descargar=1');
+  assert.ok(UGC.listo.resultado.bitacora.every((b) => ['ia', 'regla', 'programa'].includes(b.tipo)), 'la bitácora dice qué es cada quien');
+  const fid = UGC.listo.resultado.bitacora.findLast((b) => b.agente === 'fidelidad');
+  assert.equal(fid.tipo, 'regla'); assert.match(fid.rol, /tu foto tal cual/);
+  const w2 = await abrir({ titulo: pub.titulo, descripcion: pub.descripcion });
+  assert.equal(w2.$('panel-corto').hidden, true);
 });
 
 // ---------- deska/ponlo-en-venta/app.js ----------

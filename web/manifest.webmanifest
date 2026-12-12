@@ -1,12 +1,11 @@
 {
   "name": "Ponlo en venta",
   "short_name": "Ponlo en venta",
-  "description": "Toma la foto, cuéntame qué vendes y recibe un anuncio en video para tu negocio.",
+  "description": "Sube una foto de lo que vendes, cuéntanos de tu negocio y recibe un anuncio en video con voz, listo para Facebook, Instagram o donde vendas.",
   "lang": "es-MX",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#FFFFFF",
   "theme_color": "#FFFFFF",
   "icons": [

@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, readdir, access, rm, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { escribirAtomico, crearGuardador, crearCuota } from '../server/almacen.mjs';
+import { escribirAtomico, crearGuardador, crearCuota, diaLocal } from '../server/almacen.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const existe = (f) => access(f).then(() => true, () => false);
@@ -85,21 +85,22 @@ test('un trabajo vencido que no obedece la cancelación NO suelta el cupo ni pis
   const s = await levantar({ PEV_FAKE_MS: '2000', PEV_JOB_TIMEOUT_MS: '300', PEV_ABORT_GRACE_MS: '6000' });
   const { id } = await crear(s, 'Vendo velas de soya en $500, simular sordo');
   assert.equal((await terminar(s, id)).status, 'error');
-  // El dueño vuelve a intentar de inmediato. El trabajo viejo sigue vivo ~1.7 s más.
-  assert.equal((await cambio(s, id, { texto: 'simular sordo otra vez no' })).status, 202);
+  // El dueño vuelve a intentar de inmediato con un trabajo nuevo (uno en error ya no admite «Cambiar algo»). El viejo sigue vivo ~1.7 s más.
+  assert.equal((await cambio(s, id, { texto: 'simular sordo otra vez no' })).status, 409);
+  const nuevo = await crear(s, 'Vendo velas de soya en $500, simular sordo');
   await espera(400);
-  const medio = await ver(s, id), h = await salud(s);
+  const medio = await ver(s, nuevo.id), h = await salud(s);
   assert.equal(medio.status, 'en_cola', 'el nuevo espera: el cupo sigue ocupado por el trabajo vencido que aún no para');
   assert.equal(h.trabajando, 1);
   assert.ok(h.vencidos_vivos >= 1, 'la salud del servicio dice que hay un trabajo vencido todavía vivo');
-  assert.equal(medio.version, 2);
-  // Con tiempo de sobra para la versión 2 no hace falta: el simulado tarda más que el tiempo máximo. Basta ver que el viejo no dejó nada.
-  await terminar(s, id);
+  // Con tiempo de sobra para el nuevo no hace falta: el simulado tarda más que el tiempo máximo. Basta ver que el viejo no dejó nada.
+  await terminar(s, nuevo.id);
   await espera(2500);
   const archivos = await arbol(path.join(s.data, id));
   assert.deepEqual(archivos.filter((f) => f === 'video.mp4' || f === 'publicacion.txt' || f === 'result.json'), [], 'ningún intento escribe en la carpeta común del trabajo');
   assert.deepEqual(archivos.filter((f) => f.startsWith('intentos')), [], 'no quedan carpetas de intentos vencidos');
-  assert.equal((await ver(s, id)).version, 2, 'el estado del trabajo nuevo no fue tocado por el viejo');
+  assert.equal((await ver(s, id)).version, 1, 'el trabajo vencido quedó como estaba');
+  assert.equal((await ver(s, nuevo.id)).version, 1, 'y el estado del trabajo nuevo no fue tocado por el viejo');
 });
 
 test('éxito: las salidas se publican completas (carpeta aprobado/) y lo demás queda en la carpeta del intento terminado', async () => {
@@ -208,6 +209,17 @@ test('guardado atómico: nunca hay un archivo a medias, los guardados van en ord
   await assert.rejects(escribirAtomico(file, '{}'));
 });
 
+test('cuota diaria: el día es el de Guadalajara (America/Mexico_City), no el de UTC', async () => {
+  // 11-dic 20:00 en Guadalajara ya es 12-dic 02:00 UTC: la cuenta NO debe reiniciarse a media tarde.
+  assert.equal(diaLocal(new Date('2026-12-12T02:00:00Z')), '2026-12-11');
+  assert.equal(diaLocal(new Date('2026-12-12T05:59:59Z')), '2026-12-11');
+  assert.equal(diaLocal(new Date('2026-12-12T06:00:00Z')), '2026-12-12', 'cambia a la medianoche de allá');
+  assert.match(diaLocal(), /^\d{4}-\d{2}-\d{2}$/);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pev-cuota-')), file = path.join(dir, 'cuota.json');
+  const q = await crearCuota({ file, max: 2, guardar: crearGuardador() });
+  assert.equal(q.fecha(), diaLocal(), 'por defecto la cuota usa ese día');
+});
+
 test('cuota diaria: se lee del disco al arrancar, cambia de día y no pasa del máximo', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pev-cuota-'));
   const file = path.join(dir, 'cuota.json');
@@ -236,6 +248,6 @@ test('clon limpio: `npm run start:fake` funciona sin la carpeta de resultados gu
   assert.ok(j.pasos.some((p) => p.tipo === 'nota'));
   const v = await fetch(s.url + j.resultado.video.url);
   assert.equal(v.status, 200);
-  const { size } = await (await import('node:fs/promises')).stat(path.join(ROOT, 'web', 'ejemplos', 'velas.mp4'));
+  const { size } = await (await import('node:fs/promises')).stat(path.join(ROOT, 'web', 'ejemplos', 'neg-vela.mp4'));
   assert.equal((await v.arrayBuffer()).byteLength, size, 'sirve el video de ejemplo que sí está en el repo');
 });

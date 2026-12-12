@@ -559,7 +559,7 @@ async function holdFrame({ state, g, prev, d, log }) {
   await sharp(state.imagePath).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toFile(ref);
   for (let attempt = 1; attempt <= 2; attempt++) {
     checkAbort();
-    log(attempt === 1 ? 'Creando al personaje con tu artículo en las manos…' : 'Repitiendo la imagen del personaje con tu artículo…');
+    log(attempt === 1 ? 'Creando al personaje con tu artículo…' : 'Repitiendo la imagen del personaje con tu artículo…');
     try {
       const im = await d.image({ prompt: holdFramePrompt(g.data.personaje, g.data.lugar, attempt > 1), outPath: img, reference: ref });
       state.trace.push({ label: `casting (sostiene el artículo)${attempt > 1 ? ' (2.º intento)' : ''}`, ms: im.ms, model: im.model, cost_usd: im.cost_usd ?? imageCost(STUDIO_MODEL) });
@@ -602,7 +602,7 @@ export async function runPresenter({ sellerText, imagePath, audioPath, workDir, 
 
   // Pedido explícito de «sin persona / solo el producto»: con foto se hace la plantilla de producto y no se gasta en personaje.
   if (wantsNoPerson(`${state.sellerText}`)) {
-    if (!conFoto) throw Object.assign(new Error('Sin foto solo puedo hacer el video con un personaje que lo presenta. Sube una foto de lo que ofreces o quita la indicación de que no salga nadie.'), { code: 'PRESENTADOR_SIN_PERSONA', publico: true });
+    if (!conFoto) throw Object.assign(new Error('Sin foto solo podemos hacer el video con un personaje que lo presenta. Sube una foto de lo que ofreces o quita la indicación de que no salga nadie.'), { code: 'PRESENTADOR_SIN_PERSONA', publico: true });
     nota(state, 'director', 'El vendedor pidió un video sin persona: uso la plantilla de producto.', 'Lo que el vendedor pide de forma explícita se respeta.');
     return producto(undefined, 'el vendedor pidió un video sin persona');
   }
@@ -692,8 +692,11 @@ export async function runPresenter({ sellerText, imagePath, audioPath, workDir, 
     video = await renderUgc({ clipPath: act.clipPath, photoPath: conFoto ? state.imagePath : null, ...texts, chips, held, accent: p.accent_color, faceTop: cast.faceTop, negocio: marcaDe(state), workDir: path.join(workDir, 'render'), outPath: path.join(workDir, 'video.mp4') });
   } catch (e) { if (isAbort(e)) throw e; console.error('[ugc] render:', e); return fail('no se pudo armar el video'); }
   state.trace.push({ label: 'render', ms: video.ms, method: 'sharp + ffmpeg (clip del personaje + textos + cierre con la foto real)', cost_usd: 0 });
-  nota(state, 'render', `Video de ${video.duration.toFixed(1)} s, ${video.width}×${video.height}, con la voz del clip${video.marca ? ` y la marca del negocio (${[video.marca.nombre && 'nombre', video.marca.logo && 'logo'].filter(Boolean).join(' y ')}) en una esquina y en el cierre` : ''}: ${held ? 'el personaje con el artículo en las manos y datos cortos dibujados por nosotros' : `personaje a pantalla completa con subtítulos${conFoto ? ', la foto del vendedor en una tarjeta desde el segundo 1.5' : ''}`} y un cierre con ${conFoto ? 'la foto real grande, ' : ''}el título${texts.price ? ', el precio' : ''} y la invitación a escribir. Etiqueta fija «Personaje creado con IA».`,
-    held ? 'Los textos y el precio los dibuja el render, no el modelo de video: salen exactos. El cierre enseña la foto del vendedor tal cual.' : conFoto ? 'El artículo que se ve es la foto del vendedor tal cual (solo reducida, con borde): ningún modelo lo redibuja y el personaje no lo toca.' : 'Sin foto, el video no muestra ningún artículo: solo al personaje y los datos que dio el vendedor.', { ms: video.ms });
+  // Dónde salen la marca y la foto depende de la variante del montaje (renderUgc → variant, marcaEn): se dice lo que de verdad se armó.
+  const dondeMarca = { 'esquina y cierre': 'en una esquina y en el cierre', cierre: 'en el cierre', 'firma al inicio y cierre': 'como firma al inicio y en el cierre' }[video.marcaEn] || 'en el video';
+  const dondeFoto = { tarjeta: 'la foto del vendedor en una tarjeta arriba', dividida: 'la foto del vendedor en una franja abajo', momento: 'la foto del vendedor entra cuando se nombra el producto' }[video.variant] || 'la foto del vendedor a la vista';
+  nota(state, 'render', `Video de ${video.duration.toFixed(1)} s, ${video.width}×${video.height}, con la voz del clip${video.marca ? ` y la marca del negocio (${[video.marca.nombre && 'nombre', video.marca.logo && 'logo'].filter(Boolean).join(' y ')}) ${dondeMarca}` : ''}: ${held ? 'el personaje con el artículo en las manos y datos cortos dibujados por nosotros' : `personaje ${conFoto && video.variant === 'dividida' ? 'arriba' : 'a pantalla completa'} con subtítulos${conFoto ? `, ${dondeFoto}` : ''}`} y un cierre con ${conFoto ? 'la foto real grande, ' : ''}el título${texts.price ? ', el precio' : ''} y la invitación a escribir. Etiqueta fija «Personaje creado con IA».`,
+    held ? 'Los textos y el precio los dibuja el render, no el modelo de video: salen exactos. El cierre enseña la foto del vendedor tal cual.' : conFoto ? 'El artículo que se ve es la foto del vendedor tal cual (solo reducida): ningún modelo lo redibuja y el personaje no lo toca.' : 'Sin foto, el video no muestra ningún artículo: solo al personaje y los datos que dio el vendedor.', { ms: video.ms });
   // Revisión final sin modelo de lo que se DIBUJA: los mismos textos ya revisados; se repite por si algo cambió en el camino.
   const { facts, bannedPrices } = factsWithChanges(state.analysis.seller_facts, state.changes || [], state.negocio);
   const drawn = checkFacts(scriptPlan(ugcTexts({ ...texts, script: held ? chips.join(' · ') : texts.script }).join(' · ')), facts, { banned: secondPrices(state.sellerText), bannedPrices, sellerText: state.sellerText, names: nombresDe(state.negocio) });
@@ -709,7 +712,7 @@ export async function runPresenter({ sellerText, imagePath, audioPath, workDir, 
 
   const vetados = unstatedTerms(state.analysis, dichoConNegocio(state.sellerText, state.negocio)).filter((x) => x.kind === 'marca' || x.kind === 'modelo');
   const decisions = [...(g.data.decisiones || []).map((t) => vetados.reduce((s, x) => cutTerm(s, x.value), t)).filter(Boolean),
-    ...(state.negocio?.nombre ? [`El video dice quién vende: «${state.negocio.nombre}» sale en una esquina y en el cierre${state.negocio.logo ? ', con tu logo tal cual' : ''}.`] : []),
+    ...(state.negocio?.nombre ? [`El video dice quién vende: «${state.negocio.nombre}» sale ${dondeMarca}${state.negocio.logo ? ', con tu logo tal cual' : ''}.`] : []),
     held ? 'La persona enseña tu artículo en sus manos; antes de usar ese clip revisamos contra tu foto que fuera el mismo, y al final sale tu foto tal cual.' : conFoto ? 'Tu foto sale tal cual en el video; la persona nunca agarra tu artículo.' : 'Como no mandaste foto, el video cierra con tus datos en grande.'].slice(0, 5);
   const sugerencias = [...(state.analysis.tips || []), ...(directed.omitidos ? [BRAND_TIP] : []),
     ...(conFoto ? [] : [{ tip: 'La próxima vez manda una foto de tu trabajo o de tu local', why: 'Así el video puede enseñar algo tuyo además de la persona que lo presenta.' }]), MUSIC_TIP].slice(0, 5);
