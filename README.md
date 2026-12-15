@@ -1,5 +1,7 @@
 # Ponlo en venta — Deskathon 2026
 
+> **Estado (diciembre de 2026):** proyecto hecho durante el Deskathon 2026 (10–12 de diciembre). Hoy el servicio está en pausa: la página se puede ver, pero hacer un video pide código de acceso. Para ver cómo funciona, mira el [video demo](https://youtu.be/R5ynl3s2Di4) o córrelo en tu computadora sin llaves (`npm run start:fake`).
+
 **Sube una foto de lo que vendes, cuenta de tu negocio y recibe un anuncio en video con voz, listo para publicar.**
 
 Para dueños de negocios chicos y emprendedores (velas, café, cerámica, repostería, clases, servicios) que quieren hacer sus propios anuncios para Facebook, Instagram y WhatsApp y no saben de diseño, edición ni prompts.
@@ -18,7 +20,7 @@ Un video vertical de unos 10 segundos (1080×1920) y el texto para publicarlo:
 
 Video demo (1:29): https://youtu.be/R5ynl3s2Di4
 
-https://www.ponloenventa.com — desde el 12-dic-2026 pide código de acceso (con tope diario de videos). La página dice «unos 3 minutos» por video.
+https://www.ponloenventa.com — la página está abierta; hacer un video pide código de acceso desde el 12-dic-2026 (se pide a saul@iaadomicilio.com) y tiene tope diario. La página dice «unos 3 minutos» por video.
 
 En tu computadora, sin llave ni llamadas a modelos: ver «Probar» más abajo (`npm test`, `npm run demo:fake`, `npm run start:fake`).
 

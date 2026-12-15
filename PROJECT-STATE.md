@@ -205,3 +205,8 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - YouTube: descripción sin el enlace al repo (14-dic).
 - Pendiente: confirmar la portada en Safari; retirar los paneles del Marketplace de Deska desde la cuenta de Saúl.
 
+## Repo público otra vez (14-dic, noche)
+- Saúl comparte el repo y el video como muestra del trabajo. Historial revisado antes de abrirlo: sin llaves, IDs de Railway, Supabase o GCP, ni correos personales.
+- La portada ya se ve sin código; el código se pide al tocar «Hacer mi anuncio» y la pantalla dice cómo pedirlo (saul@iaadomicilio.com).
+- Aviso de privacidad sin domicilio, por decisión de Saúl (seguridad). La ley lo pide; riesgo aceptado mientras el servicio esté en pausa.
+

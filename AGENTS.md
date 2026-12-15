@@ -17,7 +17,7 @@ Marketplace/WhatsApp, más el texto de la publicación.
 - Para la entrega del Deskathon manda lo que ya funciona de punta a punta; lo demás es ruta.
 
 ## Reglas del proyecto
-- Desde el 12-dic-2026 a las 14:25 el repo es PRIVADO y terminó la autorización de commits y push del evento: ahora solo cuando Saúl lo pida. Lo de abajo sobre repo público describe cómo se trabajó durante el concurso y sigue valiendo si vuelve a abrirse.
+- El repo volvió a ser PÚBLICO el 14-dic-2026 (Saúl lo comparte como muestra del trabajo). Commits y push solo cuando Saúl lo pida. Todo lo de abajo sobre repo público aplica: nada de secretos, IDs, correos personales ni datos de clientes. El único correo publicable es saul@iaadomicilio.com (contacto del aviso de privacidad). No publicar domicilio.
 - Repo PÚBLICO del concurso: solo código escrito durante el evento (10–12 dic 2026)
   y material de prueba autorizado o ficticio. Nada de otros proyectos ni datos de clientes.
 - Commits y push: Saúl autorizó (10-dic-2026) commits frecuentes y push a `main` durante todo el

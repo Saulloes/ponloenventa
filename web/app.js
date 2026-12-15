@@ -130,7 +130,10 @@
     }
   }
   // Elección «con foto / sin foto»: una hoja sobre la pantalla en la que esté. `msg`: aviso dentro de la hoja.
+  // Con el servicio cerrado, la portada se ve completa y el código se pide aquí, al querer hacer un anuncio.
+  let abrirTrasCodigo = false;
   function abrirEleccion(msg = '') {
+    if (estado.requiereCodigo && !codigo.leer()) { abrirTrasCodigo = true; return pedirCodigo(); }
     aviso('e-foto', typeof msg === 'string' ? msg : '');
     show($('op-sin-foto'), estado.servicios);
     show($('hoja'));
@@ -1025,7 +1028,7 @@
         await api('/api/acceso', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo: escrito }) });
         codigo.poner(escrito); aviso('e-codigo', '');
         const seguir = volverATexto && (estado.foto || (estado.sinFoto && estado.servicios)); volverATexto = false;
-        if (seguir) pasoTexto(); else if (enVideos()) irAVideos({ historial: false }); else vista('v-foto');
+        if (seguir) pasoTexto(); else if (enVideos()) irAVideos({ historial: false }); else { vista('v-foto'); if (abrirTrasCodigo) { abrirTrasCodigo = false; abrirEleccion(); } }
       } catch (err) { aviso('e-codigo', err.message); }
     });
     document.addEventListener('visibilitychange', () => {
@@ -1043,6 +1046,7 @@
     estado.servicios = !!salud.servicios;
     show($('op-sin-foto'), estado.servicios);
     show($('sello-simulado'), !!salud.simulado);
+    estado.requiereCodigo = !!salud.requiere_codigo;
 
     // En /videos se abre la lista (lo que estuviera en camino sigue ahí, en la lista).
     if (enVideos()) {
@@ -1082,7 +1086,6 @@
       }
     }
     revisarViejos(); refrescarHaciendo();
-    if (salud.requiere_codigo && !codigo.leer()) return pedirCodigo();
     vista('v-foto', { foco: false });
   }
 

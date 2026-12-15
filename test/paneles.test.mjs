@@ -551,9 +551,12 @@ test('web: el código de acceso sirve aunque el navegador no deje guardar; uno q
     'POST /api/jobs': () => (++n === 1 ? { status: 401, body: { error: 'Ese código de acceso no es correcto.' } } : { status: 201, body: UGC.creado }),
     [`GET /api/jobs/${UGC.creado.id}`]: () => ({ status: 200, body: UGC.listo }), 'GET /files/.*': () => ({ status: 200 }),
   } });
-  assert.deepEqual(visible(w), ['v-codigo']);
+  assert.deepEqual(visible(w), ['v-foto'], 'sin código la portada se ve completa');
+  await w.$('btn-hacer').emitir('click');
+  assert.deepEqual(visible(w), ['v-codigo'], 'el código se pide al querer hacer un anuncio');
   w.$('in-codigo').value = 'viejo'; await w.$('f-codigo').emitir('submit'); await w.asentar();
   assert.deepEqual(visible(w), ['v-foto']);
+  assert.equal(w.$('hoja').hidden, false, 'con el código aceptado se abre la elección');
   await w.$('op-sin-foto').emitir('click');
   w.$('in-texto').value = 'Doy clases de guitarra a domicilio';
   await w.$('f-texto').emitir('submit'); await w.asentar();
