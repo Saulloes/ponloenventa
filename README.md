@@ -18,7 +18,7 @@ Un video vertical de unos 10 segundos (1080×1920) y el texto para publicarlo:
 
 Video demo (1:29): https://youtu.be/R5ynl3s2Di4
 
-https://www.ponloenventa.com — abierto durante la evaluación del Deskathon (con tope diario de videos); después volverá a pedir código de acceso. La página dice «unos 3 minutos» por video.
+https://www.ponloenventa.com — desde el 12-dic-2026 pide código de acceso (con tope diario de videos). La página dice «unos 3 minutos» por video.
 
 En tu computadora, sin llave ni llamadas a modelos: ver «Probar» más abajo (`npm test`, `npm run demo:fake`, `npm run start:fake`).
 
@@ -120,10 +120,9 @@ Estas decisiones se evalúan con el lote (`npm run eval -- --tag nombre`, cuesta
 | El proceso local con la llave solo reenvía inferencias a Vertex (lista blanca, sin redirecciones) | `scripts/dev-key-agent.mjs` | `test/agente-llave.test.mjs` |
 | Mismo artículo, parte medible: proporción, silueta y número de piezas del conjunto; sin recorte se usa la foto original | `src/fidelity.mjs`, `src/cutout.mjs`, `src/pipeline.mjs` | `test/fidelidad.test.mjs` |
 | La evaluación juzga los textos que el video DIBUJA, pide el dictamen de los dos verificadores, mira un cuadro final y sale con código 1 si algo falla | `scripts/eval.mjs`, `src/render.mjs` | `test/evaluacion.test.mjs`, `test/fidelidad.test.mjs` |
-| Los dos paneles leen los campos que el servidor manda, no pierden el trabajo por un fallo temporal y mandan la llave del dueño | `web/app.js`, `deska/ponlo-en-venta/app.js` | `test/paneles.test.mjs` |
-| Encargos de Deska: dos guardados a la vez no se pisan | `deska/ponlo-en-venta-acciones/acciones.js` | `test/acciones.test.mjs`, `node scripts/check-deska.mjs` |
+| La web lee los campos que el servidor manda, no pierde el trabajo por un fallo temporal y manda la llave del dueño | `web/app.js` | `test/paneles.test.mjs` |
 
-CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-secrets` en cada push a `main`.
+CI (`.github/workflows/ci.yml`): `npm ci`, `npm test` y `check-secrets` en cada push a `main`.
 
 ### 3. Limitaciones conocidas
 - **Tope diario de videos**: se guarda en `DATA_DIR/cuota.json`, en el volumen persistente del despliegue, y sobrevive a reinicios y despliegues. El límite duro de gasto es el presupuesto del proveedor, no este contador. `/api/health` lo dice.
@@ -134,8 +133,6 @@ CI (`.github/workflows/ci.yml`): `npm ci`, `npm test`, `check-deska` y `check-se
 - **Piezas de un conjunto**: una pieza separada cuenta si mide al menos 3 % del área de la mayor. Dos piezas que se tocan en una imagen y no en la otra se cuentan distinto y mandan el video a un camino de respaldo (más seguro, menos vistoso). Aún no está medido en un lote con modelos cuántos casos caen ahí.
 - **Cuadro final en la evaluación**: comprueba tamaño y que hay un rótulo en la zona del precio; no lee el texto (no hay OCR). Lo que dice el rótulo se comprueba contra los textos que el renderer dibuja.
 - **Dependencias**: `npm audit --omit=dev` reporta avisos altos en dependencias transitivas del recortador (`@imgly/background-removal-node`: `tar`, `zod`, `lodash` y su copia de `sharp`); no hay versión corregida del paquete y no se forzaron actualizaciones. El recortador solo procesa la foto ya normalizada por el servidor.
-- **Paneles de Deska**: cargados con «Load a folder» en Deska Desktop 2.10.0; un agente (Claude Code, Sonnet) llamó `panel_action` y guardó un encargo, y el panel del producto hizo un video contra producción (123 s). Enviados al Marketplace (v0.2.0), en revisión: todavía no se instalan desde ahí. Sin probar en versiones anteriores ni con Codex o Cursor.
-- **`verificar_anuncio` (panel de acciones)**: solo compara dígitos. Un número del texto pasa si ese mismo número aparece en algún hecho; no lee números escritos con letra, ni a qué se refiere la cifra, ni compromisos (envíos, garantía). Esos los revisa el servidor al hacer el video.
 
 ## Material de prueba
 `samples/raquetas/foto.jpg`: «Wilson tennis rackets Clash 100 and Blade 98», por Jjanhone,
@@ -175,25 +172,12 @@ El vendedor y el precio del caso son ficticios.
 
 `npm run eval -- --tag nombre` (con modelos: cuesta y necesita llave) corre los casos de `samples/` y deja en `out/eval/<tag>/` una hoja de cuadros por caso y un reporte (entregable, dictamen de hechos y de fidelidad, precio en los textos que el video dibuja, cuadro final, tiempo y costo estimado). Termina con código 1 si algún caso no pasa. `--compare A B` compara dos corridas. `npm run eval:fake` no llama al motor: copia a todos los casos un resultado ya hecho (`PEV_EVAL_FAKE_DIR`, por ejemplo `out/raquetas-simulado` después de `npm run demo:fake`) y solo valida hojas, reporte y reglas. Los reportes versionados (r1, r2) son anteriores a estas reglas más estrictas. Las fotos nuevas son de Wikimedia Commons (CC0 o dominio público; autor en cada `caso.json`) y los textos son ficticios.
 
-## Dentro de Deska
-Dos community panels en `deska/`, sin build ni dependencias (la carpeta es el panel):
-
-- **`deska/ponlo-en-venta/`** — el producto como panel. Envía tu texto y tu foto a `www.ponloenventa.com`; el video se genera ahí (Gemini y Veo en Vertex) y el panel lo muestra y lo descarga. Nada corre en local.
-- **`deska/ponlo-en-venta-acciones/`** — cinco acciones para los agentes de Deska (`plan_de_anuncio`, `verificar_anuncio`, `guardar_encargo`, `listar_encargos`, `leer_encargo`). El agente pide el plan, revisa las cifras del encargo contra lo que dijo el vendedor y lo guarda en el panel; la persona lo copia al panel del producto. Todo local, sin red. Probado con Claude Code; Codex y Cursor sin probar.
-
-Cargarlos (probado en Deska Desktop 2.10.0):
-
-1. **Marketplace › Yours › My panels › Create a panel**.
-2. **Load a folder** y elige `deska/ponlo-en-venta-acciones` (la carpeta que contiene `panel.json`). Repite con `deska/ponlo-en-venta`.
-3. Cada carpeta queda en «Loaded folders» marcada **Ready**. Ábrelos desde **Add panel**.
-4. En una tarea local y supervisada, pídele a tu agente: «Prepárame un anuncio con Ponlo en venta…». Deska pide aprobar las llamadas a `panel_action`.
-
-Detalle, límites y pruebas de cada acción: `deska/README.md`. Validación local: `node scripts/check-deska.mjs`. El servicio está abierto sin código durante la evaluación, con tope de 40 videos al día.
+Durante el Deskathon hubo además dos paneles para Deska; se quitaron el 14-dic-2026 (siguen en el historial de git).
 
 ## Datos, registro de uso y seguridad
 
 - **Videos y fotos**: viven en el disco del servidor (`DATA_DIR`, volumen persistente en producción) y se borran al día. Cada video tiene una llave de dueño que solo conoce el navegador que lo pidió; «Tus videos» la guarda en ese navegador.
-- **Registro de uso (opcional)**: con `SUPABASE_URL` y `SUPABASE_KEY`, `server/registro.mjs` anota en Supabase el encargo escrito, el guion, el texto de la publicación, tiempos, costo estimado y errores. No guarda fotos, logos, videos ni IP. La llave es la publicable y las tablas solo permiten insertar (no leer, cambiar ni borrar). La página lo avisa antes de enviar.
+- **Registro de uso (opcional, apagado en producción desde el 14-dic-2026)**: con `SUPABASE_URL` y `SUPABASE_KEY`, `server/registro.mjs` anota en Supabase el encargo escrito, el guion, el texto de la publicación, tiempos, costo estimado y errores. No guarda fotos, logos, videos ni IP. La llave es la publicable y las tablas solo permiten insertar (no leer, cambiar ni borrar). Si se vuelve a activar, hay que avisarlo otra vez en la página y en `web/privacidad.html`, que hoy dice que no se guarda.
 - **Señales anónimas** (`POST /api/evento`): visita, descarga, copia, compartir. Sin texto ni datos personales, con tope por minuto.
 - **Topes**: código de acceso opcional con límite de intentos, tope diario de videos y tope por conexión, una subida a la vez por cupo, cinco cambios por video.
 - **Variantes de montaje**: se eligen de forma estable por negocio y foto; `PEV_UGC_VARIANT` fuerza una.

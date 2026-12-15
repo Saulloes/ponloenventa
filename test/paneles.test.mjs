@@ -1,4 +1,4 @@
-// Bloque 3.7 — Contrato servidor → paneles. Las respuestas que se les dan a web/app.js y a deska/ponlo-en-venta/app.js
+// Bloque 3.7 — Contrato servidor → paneles. Las respuestas que se le dan a web/app.js
 // son las que el servidor REAL (en modo simulado) contesta: se capturan aquí mismo y se reproducen en un DOM mínimo.
 //  - `pasos`: los dos paneles leen los campos que el servidor manda (tipo, nombre, titulo, detalle, texto, ok).
 //  - Reanudación de la web: un error de red o un 5xx al volver NO borra el trabajo guardado; un 404 sí.
@@ -12,7 +12,7 @@ import { crearDom, crearRed, ejecutarPagina } from './_dom.mjs';
 import { levantar, resultadoSimulado, espera } from './_servidor.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WEB = path.join(ROOT, 'web', 'app.js'), DESKA = path.join(ROOT, 'deska', 'ponlo-en-venta', 'app.js');
+const WEB = path.join(ROOT, 'web', 'app.js');
 
 // ---------- respuestas reales del servidor ----------
 let S, S2, S3, REAL, UGC, HOLD; // REAL = { creado: {id, token}, trabajando: {...con pasos}, listo: {...} }; UGC = lo mismo con el ejemplo de la plantilla con personaje
@@ -665,7 +665,7 @@ test('web: ni GitHub, ni «negocios chicos», ni «Versión corta», ni «Así l
   assert.match(html, /id="op-con-foto"[\s\S]*Con buena luz y que se vea completo\.[\s\S]*id="op-sin-foto"[\s\S]*sin mostrar el producto\./);
   assert.match(html, /Tu equipo de IA trabajando/);
   assert.match(html, /id="btn-enviar">Hacer mi video<\/button>\s*<p[^>]*>Tu video dura unos 10 segundos\./);
-  assert.match(html, /<\/form>\s*<p class="letra-chica" id="nota-datos">Guardamos tu texto y el resultado/, 'lo de qué guardamos va en letra chica, al fondo');
+  assert.match(html, /<\/form>\s*<p class="letra-chica" id="nota-datos">Tu texto, tu foto y tu video se borran en un día\./, 'lo de qué guardamos va en letra chica, al fondo');
   assert.match(html, /<a class="marca" id="marca" href="\/"/, 'la marca de la barra es un enlace a la portada');
   assert.ok(!/id="tus-videos"/.test(html) && /<section id="v-videos"/.test(html), '«Tus videos» es una pantalla aparte');
 });
@@ -725,115 +725,4 @@ test('web: en /videos se abre «Tus videos» (también al recargar), con su list
   const r = await fetch(S.url + '/videos'), inicio = await (await fetch(S.url + '/')).text();
   assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /^text\/html/);
   assert.equal(await r.text(), inicio);
-});
-
-// ---------- deska/ponlo-en-venta/app.js ----------
-async function abrirDeska({ guardado = {}, rutas }) {
-  const dom = crearDom(), red = crearRed(rutas);
-  const almacen = new Map(Object.entries(guardado));
-  const deska = {
-    visible: true, ready: async () => ({ panel: { name: 'Ponlo en venta' } }), setTitle: async () => {}, on() {},
-    storage: { get: async (k) => (almacen.has(k) ? almacen.get(k) : null), set: async (k, v) => { almacen.set(k, structuredClone(v)); }, remove: async (k) => { almacen.delete(k); } },
-    clipboard: { write: async () => {} }, files: { save: async () => true },
-  };
-  await ejecutarPagina(DESKA, { deska, document: dom.document, navigator: { onLine: true }, fetch: red.fetch, ...dom.relojes, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, FileReader: class {}, AbortController, Blob, console: { warn() {}, log() {} } });
-  await dom.asentar();
-  return { ...dom, red, almacen, deska };
-}
-const rutaJob = (id) => `GET https://[^/]+/api/jobs/${id}`;
-
-test('deska: el progreso muestra las notas que manda el servidor; un intento rechazado no se ve (ni «no pasó» ni «corrigió»)', async () => {
-  const descartado = (p) => p.veredicto === 'rechazado' || p.ok === false;
-  for (const job of [REAL.trabajando, UGC.trabajando]) {
-    const id = REAL.creado.id;
-    const d = await abrirDeska({ guardado: { trabajo: { id } }, rutas: { [rutaJob(id)]: () => ({ status: 200, body: job }) } });
-    const lineas = d.$('pasos').children.map((li) => li.textContent);
-    const notas = job.pasos.filter((p) => p.tipo === 'nota' && !descartado(p));
-    for (const n of notas) assert.ok(lineas.some((l) => l.includes(n.nombre) && l.includes(n.titulo) && (!n.detalle || l.includes(n.detalle))), `falta la nota de ${n.nombre}: ${JSON.stringify(lineas)}`);
-    for (const p of job.pasos.filter((x) => x.tipo === 'paso')) assert.ok(lineas.includes(p.texto));
-    assert.equal(lineas.length, job.pasos.filter((p) => !descartado(p)).length, 'una línea por paso mostrado');
-    for (const r of job.pasos.filter(descartado)) assert.ok(!lineas.some((l) => l.includes(r.titulo)), `el intento descartado no se muestra: ${r.titulo}`);
-    assert.ok(!lineas.some((l) => /no pasó|\(pasó\)|corrigi|rechaz/i.test(l)), 'sin marcas de revisión');
-  }
-  assert.ok(UGC.trabajando.pasos.some(descartado), 'el caso con personaje trae un intento rechazado');
-});
-
-test('deska: mismo encargo que la web: «Hacer mi anuncio», «Con foto» / «Sin foto», el aviso de datos y sin «Versión corta»', async () => {
-  const dir = path.join(ROOT, 'deska', 'ponlo-en-venta');
-  const html = readFileSync(path.join(dir, 'index.html'), 'utf8'), js = readFileSync(DESKA, 'utf8');
-  assert.match(html, /id="enviar">Hacer mi anuncio<\/button>/);
-  assert.match(html, /id="op-con-foto"[^>]*>Con foto<[\s\S]*id="op-sin-foto"[^>]*>Sin foto</);
-  assert.match(html, />Tu equipo de IA trabajando</);
-  assert.ok(html.includes('Guardamos tu texto y el resultado para mejorar el servicio. Tu foto y tu video se borran en un día.'));
-  for (const [nombre, t] of [['index.html', html], ['app.js', js]]) {
-    assert.ok(!/versi[oó]n corta|pub\.whatsapp/i.test(t), `${nombre}: sin «Versión corta»`);
-    assert.ok(!/Hacer mi video|es-servicio|\(no pasó\)|despliegue\s+de prueba/.test(t), `${nombre}: sin restos del panel anterior`);
-  }
-  // El resultado: un solo texto copiable con título y descripción.
-  const { id } = REAL.creado;
-  const d = await abrirDeska({ guardado: { trabajo: { id } }, rutas: { [rutaJob(id)]: () => ({ status: 200, body: REAL.listo }), 'GET https://[^/]+/files/.*': () => ({ status: 200 }) } });
-  const pub = REAL.listo.resultado.publicacion, bloques = d.$('textos').children;
-  assert.equal(bloques.length, 1);
-  assert.ok(bloques[0].textContent.includes(pub.titulo) && bloques[0].textContent.includes(pub.descripcion));
-  if (pub.whatsapp && !pub.descripcion.includes(pub.whatsapp)) assert.ok(!d.$('textos').textContent.includes(pub.whatsapp));
-  assert.ok(!/no pasó|\(pasó\)/.test(d.$('bitacora').textContent));
-});
-
-test('deska: «Sin foto» se recuerda y el envío no lleva foto; el código de acceso va en la cabecera X-Access-Code y en el cuerpo', async () => {
-  const { id } = REAL.creado;
-  const rutas = { 'POST https://[^/]+/api/jobs': () => ({ status: 201, body: REAL.creado }), [rutaJob(id)]: () => ({ status: 200, body: REAL.trabajando }), [`POST https://[^/]+/api/jobs/${id}/cambio`]: () => ({ status: 202, body: { id } }) };
-  const d = await abrirDeska({ rutas });
-  assert.equal(d.$('op-con-foto').getAttribute('aria-pressed'), 'true');
-  d.$('texto').value = 'Doy clases de guitarra, $200 la hora';
-  await d.$('enviar').emitir('click'); await d.asentar();
-  assert.match(d.$('form-error').textContent, /falta la foto/i, 'con foto elegida y sin foto, no se envía');
-  assert.equal(d.red.llamadas.length, 0);
-  await d.$('op-sin-foto').emitir('click'); await d.asentar();
-  assert.equal(d.$('op-sin-foto').getAttribute('aria-pressed'), 'true');
-  assert.equal(d.$('zona-foto').hidden, true);
-  assert.equal(d.almacen.get('sinFoto'), true);
-  assert.ok(d.$('chips').children.some((c) => /Cita o contacto/.test(c.textContent)));
-  d.$('codigo').value = 'CODIGO-DE-PRUEBA';
-  await d.$('enviar').emitir('click'); await d.asentar();
-  const c = d.red.llamadas.find((x) => x.method === 'POST' && x.url.endsWith('/api/jobs'));
-  assert.equal(c.headers['X-Access-Code'], 'CODIGO-DE-PRUEBA');
-  assert.equal(c.body.codigo, 'CODIGO-DE-PRUEBA');
-  assert.equal('foto_base64' in c.body, false);
-  // Sin código no hay cabecera; la elección sobrevive a una recarga del panel.
-  const d2 = await abrirDeska({ guardado: { sinFoto: true }, rutas });
-  assert.equal(d2.$('op-sin-foto').getAttribute('aria-pressed'), 'true');
-  d2.$('texto').value = 'Doy clases de guitarra, $200 la hora';
-  await d2.$('enviar').emitir('click'); await d2.asentar();
-  const c2 = d2.red.llamadas.find((x) => x.method === 'POST' && x.url.endsWith('/api/jobs'));
-  assert.equal('X-Access-Code' in c2.headers, false);
-  assert.equal('codigo' in c2.body, false);
-});
-
-test('deska: guarda la llave del dueño al crear, sobrevive a una recarga del panel y va en /cambio', async () => {
-  const { id, token } = REAL.creado;
-  const rutas = { 'POST https://[^/]+/api/jobs': () => ({ status: 201, body: REAL.creado }), [rutaJob(id)]: () => ({ status: 200, body: REAL.listo }), [`POST https://[^/]+/api/jobs/${id}/cambio`]: () => ({ status: 202, body: { id } }), 'GET https://[^/]+/files/.*': () => ({ status: 200 }) };
-  const d = await abrirDeska({ rutas });
-  await d.$('op-sin-foto').emitir('click'); d.$('texto').value = 'Doy clases de guitarra, $200 la hora';
-  await d.$('enviar').emitir('click'); await d.asentar();
-  assert.deepEqual(d.almacen.get('trabajo'), { id, token });
-  assert.equal(d.$('vista-resultado').hidden, false);
-  // Recarga: otro panel con el mismo storage.
-  const d2 = await abrirDeska({ guardado: Object.fromEntries(d.almacen), rutas });
-  assert.equal(d2.$('vista-resultado').hidden, false);
-  d2.$('cambio-texto').value = 'Ponle otro fondo';
-  await d2.$('cambio-enviar').emitir('click'); await d2.asentar();
-  const c = d2.red.llamadas.find((x) => x.method === 'POST' && x.url.endsWith('/cambio'));
-  assert.equal(c.body.token, token);
-  assert.equal(c.body.texto, 'Ponle otro fondo');
-  assert.deepEqual(d2.almacen.get('trabajo'), { id, token }, 'la llave sigue guardada para el siguiente cambio');
-});
-
-test('deska: un trabajo viejo guardado sin llave sigue pudiendo pedir cambios', async () => {
-  const { id } = REAL.creado;
-  const d = await abrirDeska({ guardado: { trabajo: { id } }, rutas: { [rutaJob(id)]: () => ({ status: 200, body: REAL.listo }), [`POST https://[^/]+/api/jobs/${id}/cambio`]: () => ({ status: 202, body: { id } }), 'GET https://[^/]+/files/.*': () => ({ status: 200 }) } });
-  d.$('cambio-texto').value = 'Hazlo más corto';
-  await d.$('cambio-enviar').emitir('click'); await d.asentar();
-  const c = d.red.llamadas.find((x) => x.method === 'POST' && x.url.endsWith('/cambio'));
-  assert.ok(c);
-  assert.equal('token' in c.body, false);
 });

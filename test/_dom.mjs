@@ -1,4 +1,4 @@
-// DOM mínimo para probar web/app.js y deska/*/app.js sin navegador: elementos por id, eventos, texto y relojes controlados.
+// DOM mínimo para probar web/app.js sin navegador: elementos por id, eventos, texto y relojes controlados.
 // No es un navegador: solo lo que esos dos archivos usan. Los relojes NO corren solos; la prueba decide cuándo (tick).
 import { readFileSync } from 'node:fs';
 

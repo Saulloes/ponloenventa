@@ -9,7 +9,6 @@ data
 samples
 docs
 scripts
-deska
 .claude
 .DS_Store
 *.md

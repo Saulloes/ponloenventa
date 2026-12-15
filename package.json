@@ -11,7 +11,7 @@
     "demo:fake": "node scripts/demo.mjs --simulado",
     "eval": "node --env-file-if-exists=.env scripts/eval.mjs",
     "eval:fake": "PEV_EVAL_FAKE=1 node scripts/eval.mjs",
-    "check": "node scripts/check-deska.mjs && sh scripts/check-secrets.sh --all",
+    "check": "sh scripts/check-secrets.sh --all",
     "test": "node --test \"test/*.test.mjs\""
   },
   "keywords": [],

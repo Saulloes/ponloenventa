@@ -45,7 +45,7 @@ test('se mantiene la regla del primer precio: «400 o lo menos 350» → 400', (
   assert.deepEqual(nums(checkFacts(solo('Bici desde $350', '$400'), facts, { banned, sellerText })), ['350']);
 });
 
-test('las cifras de siempre se siguen rechazando igual (paridad con el panel de Deska)', () => {
+test('las cifras de siempre se siguen rechazando igual (regresión)', () => {
   const casos = [
     [['2 raquetas', '$3,500 las dos'], 'Dos raquetas por $3,500. Año 2019, 10% menos.', '2019,|10'],
     [['una vela', 'cuesta 120 pesos', 'un par de velas chicas'], 'Vela a $120.00, 2 chicas, 3 aromas. Llama al 33.', '120.00,|3|33.'],

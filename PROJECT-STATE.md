@@ -194,3 +194,14 @@ Saúl: el recorte + composición se sigue viendo mal; propone tratar el producto
 - Repo en PRIVADO desde las 14:25. Antes de eso lo clonaron 78 usuarios (140 clones, 10 y 11-dic).
 - Arreglo de la portada en Safari (ancho fijo de las tarjetas de video en `web/app.css`, caché `pev-v15`): desplegado poco después de las 12:00 y subido al repo a las 14:45 por indicación de Saúl (la autorización general de commits del evento terminó a las 12:00). Falta que Saúl confirme en Safari.
 - Pendiente cuando Saúl retome: editar la descripción del video de YouTube (enlaza al repo, que ya no abre; la tarjeta final también lo muestra y no se puede editar), aviso de privacidad completo, y revisar si los paneles de Deska en revisión siguen sirviendo con el sitio cerrado.
+
+## Limpieza después del evento (14-dic)
+- Revisión: producción sana, pruebas en verde, gasto de Google del 1 al 14-dic cubierto por créditos ($0 pagado), Railway US$5 al mes fijos. Analytics del 12 al 14-dic: 17 visitantes, 25 vistas.
+- Deska eliminado por decisión de Saúl (no se mantiene): carpeta `deska/`, `scripts/check-deska.mjs`, sus pruebas, el paso de CI y la sección del README. Los paneles enviados al Marketplace siguen allá en revisión; retirarlos es desde la cuenta de Deska.
+- Supabase: el servidor ya no le manda nada (variables quitadas en Railway) y el proyecto `ponloenventa` se borró el 14-dic con autorización de Saúl (13 encargos y 101 eventos, sin respaldo).
+- Código de acceso nuevo (1Password, mismo item); el anterior ya no sirve. Nota de datos corregida: ya no dice que guardamos el texto.
+- Venta a pymes: en pausa por decisión de Saúl (puede que el proyecto no siga). No tocar cobro ni cuentas.
+- Aviso de privacidad publicado en `/privacidad.html` (responsable Saúl López, saul@iaadomicilio.com), enlazado desde la nota de datos y el pie. La ley también pide domicilio del responsable: falta.
+- YouTube: descripción sin el enlace al repo (14-dic).
+- Pendiente: confirmar la portada en Safari; retirar los paneles del Marketplace de Deska desde la cuenta de Saúl.
+
